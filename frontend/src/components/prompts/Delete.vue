@@ -1,5 +1,8 @@
 <template>
   <div class="card floating">
+    <div class="card-title">
+      <h2>{{ $t("prompts.irreversibleAction") }}</h2>
+    </div>
     <div class="card-content">
       <p v-if="selectedCount === 1">
         {{ $t("prompts.deleteMessageSingle") }}
@@ -7,6 +10,7 @@
       <p v-else-if="selectedCount > 1">
         {{ $t("prompts.deleteMessageMultiple", {count: selectedCount}) }}
       </p>
+
     </div>
     <div class="card-action">
       <button

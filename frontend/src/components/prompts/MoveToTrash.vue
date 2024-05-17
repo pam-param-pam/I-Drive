@@ -1,0 +1,85 @@
+<template>
+  <div class="card floating">
+    <div class="card-content">
+      <p v-if="selectedCount === 1">
+        {{ $t("prompts.moveToTrashMessageSingle") }}
+      </p>
+      <p v-else-if="selectedCount > 1">
+        {{ $t("prompts.moveToTrashMessageMultiple", {count: selectedCount}) }}
+      </p>
+    </div>
+    <div class="card-action">
+      <button
+        @click="$store.commit('closeHover')"
+        class="button button--flat button--grey"
+        :aria-label="$t('buttons.cancel')"
+        :title="$t('buttons.cancel')"
+      >
+        {{ $t("buttons.cancel") }}
+      </button>
+      <button
+        @click="submit"
+        class="button button--flat button--red"
+        :aria-label="$t('buttons.moveToTrash')"
+        :title="$t('buttons.moveToTrash')"
+      >
+        {{ $t("buttons.moveToTrash") }}
+      </button>
+
+    </div>
+  </div>
+</template>
+
+<script>
+import {mapGetters, mapMutations, mapState} from "vuex";
+import {moveToTrash} from "@/api/item.js";
+
+export default {
+  name: "MoveToTrash",
+  computed: {
+    ...mapGetters(["selectedCount", "currentPrompt"]),
+    ...mapState(["selected", "items"]),
+  },
+  created() {
+    // Save the event listener function to a property
+    this.keyEvent = (event) => {
+      // Enter
+      if (event.keyCode === 13) {
+        console.log("calling submit from event listener");
+        this.submit();
+      }
+    };
+
+    window.addEventListener("keydown", this.keyEvent);
+  },
+
+  beforeDestroy() {
+    window.removeEventListener("keydown", this.keyEvent);
+  },
+
+
+  methods: {
+    ...mapMutations(["closeHover", "resetSelected"]),
+    submit: async function () {
+      try {
+        let ids = this.selected.map(item => item.id);
+
+        await moveToTrash({"ids": ids});
+        let message = this.$t('toasts.itemsMovedToTrash', {amount: ids.length})
+        this.$toast.info(message);
+        this.currentPrompt?.confirm();
+
+      } catch (error) {
+        console.log(error)
+        //nothing has to be done
+      }
+      finally {
+        this.resetSelected()
+        this.closeHover()
+
+
+      }
+    },
+  },
+};
+</script>
