@@ -17,7 +17,7 @@
         :aria-label="$t('buttons.cancel')"
         :title="$t('buttons.cancel')"
       >
-        {{ $t("buttons.ok") }}
+        {{ $t("buttons.cancel") }}
       </button>
       <button
         @click="submit"
