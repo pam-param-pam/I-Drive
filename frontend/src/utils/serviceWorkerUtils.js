@@ -134,6 +134,10 @@ function pingServiceWorker() {
 }
 
 export async function initServiceWorker() {
+   if (!globalThis.isSecureContext) {
+        throw new Error("ZIP archive mode requires a secure browser context. Open the application over HTTPS or use a trusted local origin.")
+   }
+
    if (!("serviceWorker" in navigator)) {
       throw new Error("Service workers are not supported")
    }
@@ -182,6 +186,10 @@ export function waitForServiceWorkerAck(requestId) {
 
 
 export async function registerFileConfigsInServiceWorker(files) {
+   if (!globalThis.isSecureContext || !("serviceWorker" in navigator)) {
+      return false
+   }
+
    const registration = await navigator.serviceWorker.ready
    const sw = registration.active || navigator.serviceWorker.controller
 
@@ -197,4 +205,5 @@ export async function registerFileConfigsInServiceWorker(files) {
    })
 
    await waitForServiceWorkerAck(requestId)
+   return true
 }

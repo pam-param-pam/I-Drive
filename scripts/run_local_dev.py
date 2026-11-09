@@ -50,10 +50,10 @@ def main() -> int:
         display_urls(
             "Local development",
             (
-                ("Application", f"http://localhost:{env['FRONTEND_PORT']}"),
+                ("Application", f"http://{env['DEPLOYMENT_HOST']}:{env['FRONTEND_PORT']}"),
                 ("Backend", env["BACKEND_BASE_URL"]),
-                ("Grafana", f"http://localhost:{env['GRAFANA_PORT']}"),
-                ("Prometheus", f"http://localhost:{env['PROMETHEUS_PORT']}"),
+                ("Grafana", f"http://{env['DEPLOYMENT_HOST']}:{env['GRAFANA_PORT']}"),
+                ("Prometheus", f"http://{env['DEPLOYMENT_HOST']}:{env['PROMETHEUS_PORT']}"),
             ),
         )
         return wait_for_processes(processes, stop_requested)

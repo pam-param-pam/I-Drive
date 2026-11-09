@@ -96,6 +96,10 @@ self.addEventListener("fetch", event => {
 
 
 function createDecryptingStream(fileConfig, initialOffset) {
+   if (fileConfig.method === 1 && !globalThis.crypto?.subtle) {
+       throw new Error("ZIP archive mode requires a secure browser context. Open the application over HTTPS or use a trusted local origin.")
+   }
+
    let currentOffset = initialOffset
 
    return new TransformStream({

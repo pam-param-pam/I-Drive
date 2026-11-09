@@ -14,7 +14,16 @@ export function isMobile() {
 
 
 export function isDesktop() {
-   return !navigator.userAgentData.mobile
+   const userAgentDataMobile = navigator.userAgentData?.mobile
+   if (typeof userAgentDataMobile === "boolean") {
+      return !userAgentDataMobile
+   }
+
+   const userAgent = navigator.userAgent || ""
+   const mobileUserAgent = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(userAgent)
+   const iPadInDesktopMode = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1
+
+   return !mobileUserAgent && !iPadInDesktopMode
 }
 
 export function formatSeconds(seconds) {

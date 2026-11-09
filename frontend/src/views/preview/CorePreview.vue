@@ -265,7 +265,7 @@ export default {
       await this.handleFileChange(true)
    },
    computed: {
-      ...mapState(useMainStore, ["itemsLoading", "sortedItems", "selected", "currentFolder", "currentPrompt"]),
+       ...mapState(useMainStore, ["itemsLoading", "sortedItems", "selected", "currentFolder", "currentPrompt", "swActive"]),
       loading() {
         return this.itemsLoading
       },
@@ -340,10 +340,13 @@ export default {
    },
 
    methods: {
-      ...mapActions(useMainStore, ["updateItem", "setLastFile", "addSelected", "showHover", "resetSelected", "swActive"]),
+      ...mapActions(useMainStore, ["updateItem", "setLastFile", "addSelected", "showHover", "resetSelected"]),
 
       getFileSrcURL(file) {
-         if (this.useSW && this.swActive) return `/raw-file/${file?.id}`
+         if (this.useSW) {
+            return this.swActive ? `/raw-file/${file?.id}` : null
+         }
+
          return file?.download_url
       },
       openEditor() {
@@ -355,6 +358,18 @@ export default {
          this.setError(null)
          if (!this.loading && !this.file) {
             this.setError({code: 404, details: "File not found"})
+         }
+         if (
+            this.file &&
+            (this.file.type === "Video" || this.file.type === "Audio") &&
+            this.useSW &&
+            !globalThis.isSecureContext
+         ) {
+            this.setError({
+               code: 999,
+               error: "errors.clientError",
+               details: "Media preview with client-side decryption requires a secure browser context. Open the application over HTTPS or use a trusted local origin."
+            })
          }
          if (this.file) {
             this.onPreviewEvent({type: PreviewEvent.OPEN, payload: {}})
