@@ -1,5 +1,5 @@
 from django.contrib.auth.models import User
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from website.config import MAX_NUMBER_OF_CHANNELS
 from website.constants import EncryptionMethod, EventCode, ClientsideDecryptionMethod
@@ -187,14 +187,18 @@ def add_bot(principal: UserPrincipal, token: str) -> Bot:
         raise BadRequestError("No primary bot found.")
 
     info = DiscordHelperService(primary_bot.token).add_bot(settings.guild_id, settings.role_id, token)
-    bot = Bot(
-        token=token,
-        discord_id=info.id,
-        name=info.name,
-        owner=user,
-    )
+    try:
+        bot = Bot.objects.create(
+            token=token,
+            discord_id=info.id,
+            name=info.name,
+            owner=user,
+        )
+    except IntegrityError:
+        if Bot.objects.filter(discord_id=info.id).exists():
+            raise BadRequestError("This Discord bot is already registered.") from None
+        raise
 
-    bot.save()
     discord.remove_user_state(user)
     return bot
 

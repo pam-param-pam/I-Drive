@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import time
 from typing import Optional, Dict, Any
 
@@ -40,7 +41,7 @@ class UserState:
     REDIS_PREFIX = "discord_user_state"
     INITIALIZED_FIELD = "initialized"
 
-    def __init__(self, user, max_concurrent_per_token: int = 3):
+    def __init__(self, user, max_concurrent_per_token: int = 10):
         self.user = user
         self.max_concurrent_per_token = max_concurrent_per_token
         self._redis = get_redis_connection()
@@ -320,6 +321,17 @@ class UserState:
                 end
             end
 
+             -- The allocator reserved one local request slot before sending.
+             -- Some Discord responses (notably missing-message 404s) provide no
+             -- usable rate-limit window. Return that slot on completion so the
+             -- credential cannot become permanently exhausted without a reset.
+             if remaining == '' and reset == '' then
+                 local current_limit = tonumber(redis.call('HGET', KEYS[1], 'rate_limit') or '5')
+                 local current_remaining = tonumber(redis.call('HGET', KEYS[1], 'requests_remaining') or '0')
+                 redis.call('HSET', KEYS[1], 'requests_remaining', math.min(current_limit, current_remaining + 1))
+                 return 1
+             end
+
             if remaining ~= '' then
                 local current_remaining = tonumber(redis.call('HGET', KEYS[1], 'requests_remaining') or remaining)
                 -- Concurrent responses can arrive out of order. Never let an
@@ -493,11 +505,37 @@ class UserState:
         if code == "CREDENTIAL_BLOCKED":
             raise BadRequestError("Credential is temporarily blocked")
         if code == "UNAVAILABLE":
-            raise NoAvailableDiscordCredentialError("Credential currently unavailable")
+            raise NoAvailableDiscordCredentialError(
+                "Credential currently unavailable",
+                retry_after=self._credential_retry_after(credential_type, secret),
+            )
         if code == "NO_CREDENTIALS":
-            raise NoAvailableDiscordCredentialError("No credentials available right now")
+            raise NoAvailableDiscordCredentialError(
+                "No credentials available right now",
+                retry_after=self._credential_retry_after(credential_type, secret),
+            )
 
         raise RuntimeError(f"Unexpected acquire error: {code}")
+
+    def _credential_retry_after(self, credential_type: Optional[CredentialType], secret: Optional[str] = None):
+        """Return the nearest time a matching credential may become available."""
+        now = time.time()
+        waits = []
+        for credential in self.get_all_credentials().values():
+            if credential_type and credential.credential_type != credential_type:
+                continue
+            if secret and credential.secret != secret:
+                continue
+            if credential.blocked_until is not None:
+                if not math.isinf(credential.blocked_until) and credential.blocked_until > now:
+                    waits.append(credential.blocked_until - now)
+                continue
+            if (credential.requests_remaining <= 0 and credential.reset_timestamp is not None
+                    and credential.reset_timestamp > now):
+                waits.append(credential.reset_timestamp - now)
+            elif credential.in_flight > 0:
+                waits.append(0.1)
+        return min(waits) if waits else None
 
     def acquire_token(self, bot: Optional["Bot"] = None) -> CredentialState:
         secret = bot.token if bot else None

@@ -12,6 +12,7 @@ from website.constants import DISCORD_BASE_URL
 from website.core.errors import DiscordTextError, BadRequestError
 from website.discord import constants
 from website.discord.constants import ADMINISTRATOR, PERMISSION_NAMES, CATEGORY_TYPE
+from website.discord.metrics import DiscordMetrics
 from website.models import Channel, DiscordSettings, Bot
 from website.queries.selectors import query_attachments
 
@@ -93,7 +94,7 @@ class DiscordApiClient:
         retries = 2
 
         for attempt in range(retries + 1):
-            res = self.client.request(method, url, headers=self.headers, **kwargs)
+            res = DiscordMetrics.request("bot", self.client.request, method=method, url=url, headers=self.headers, **kwargs)
 
             if res.status_code != 429:
                 return self._check(res, error_msg)
@@ -105,7 +106,7 @@ class DiscordApiClient:
 
             retry_after = self._get_retry_after(res)
 
-            time.sleep(retry_after)
+            DiscordMetrics.sleep("bot", "rate_limit", retry_after)
 
         # should never happen
         raise RuntimeError("Unexpected request flow")

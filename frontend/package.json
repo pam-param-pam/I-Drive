@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs --fix --ignore-path .gitignore",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "format": "prettier --write src/"
   },
   "dependencies": {
@@ -54,11 +55,12 @@
     "vue3-touch-events": "^5.0.15"
   },
   "devDependencies": {
-    "@rushstack/eslint-patch": "^1.12.0",
+    "@eslint/js": "9.30.0",
     "@vitejs/plugin-vue": "^5.2.4",
     "@vue/eslint-config-prettier": "^10.2.0",
     "eslint": "^9.30.0",
     "eslint-plugin-vue": "^10.2.0",
+    "globals": "14.0.0",
     "prettier": "^3.6.2",
     "sass-embedded": "^1.89.2",
     "vite": "^6.3.5",

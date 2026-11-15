@@ -43,19 +43,6 @@ export default {
    },
 
    watch: {
-      file: {
-         handler() {
-            //fix poster reload
-            if (!this.videoRef) return
-
-            this.videoRef.pause()
-
-            // Hard reset
-            this.videoRef.removeAttribute("src")
-            this.videoRef.removeAttribute("poster")
-            this.videoRef.load()
-         }
-      },
       mediaPosition() {
          if (this.mediaPosition)
          this.videoRef.currentTime = this.mediaPosition

@@ -66,7 +66,7 @@ def main() -> int:
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm") or shutil.which("npm")
     if npm is None:
         raise RuntimeError("npm is required but was not found in PATH.")
-    run([npm, "install"], cwd=FRONTEND_DIR)
+    run([npm, "ci"], cwd=FRONTEND_DIR)
 
     env = load_project_environment(dotenv_python=python)
     write_project_environment(env)

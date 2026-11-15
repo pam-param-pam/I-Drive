@@ -171,6 +171,7 @@ export default {
          try {
             if (this.sessionId) await closePendingQrSession(this.sessionId)
          } catch (e) {
+             // Closing an already-expired session is best effort.
          }
          this.closeHover()
       }

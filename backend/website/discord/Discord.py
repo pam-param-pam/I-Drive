@@ -1,7 +1,6 @@
 import json
 import logging
 import ssl
-import time
 from datetime import datetime, UTC
 from threading import Lock
 from typing import Optional
@@ -14,10 +13,12 @@ from website.discord.constants import ERROR_UNKNOWN_WEBHOOK, ERROR_UNKNOWN_CHANN
 from website.constants import DISCORD_BASE_URL, cache
 from website.core.errors import DiscordError, CannotProcessDiscordRequestError, NoAvailableDiscordCredentialError, DiscordErrorMaxRetries, DiscordTextError, BadRequestError
 from website.discord.CredentialState import CredentialState
+from website.discord.metrics import DiscordMetrics
 from website.discord.UserState import UserState
 from website.models import Bot, Webhook, DiscordAttachmentMixin
 from website.queries.selectors import query_attachments
 from website.services import cache_service
+
 
 logger = logging.getLogger("Discord")
 logger.setLevel(logging.INFO)
@@ -28,7 +29,6 @@ if not logger.hasHandlers():
     formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
     ch.setFormatter(formatter)
     logger.addHandler(ch)
-
 class RawDiscordAPI:
     def __init__(self, timeout: float = 10.0):
         self.base_url = DISCORD_BASE_URL
@@ -43,7 +43,7 @@ class RawDiscordAPI:
 
         url = f"{self.base_url}{path}"
 
-        return self.client.request(
+        return DiscordMetrics.request("bot", self.client.request,
             method=method,
             url=url,
             params=params,
@@ -89,26 +89,30 @@ class DiscordManager:
         discord_code = data.get("code")
         if status == 401:
             state.block_credential(credential, None, "unauthorized", discord_code)
+            DiscordMetrics.CREDENTIAL_BLOCKS.labels(credential.credential_type, "unauthorized").inc()
             return
 
         if status == 403:
             state.block_credential(credential, None, "forbidden", discord_code)
+            DiscordMetrics.CREDENTIAL_BLOCKS.labels(credential.credential_type, "forbidden").inc()
             return
 
         if status == 404:
             if discord_code in (ERROR_UNKNOWN_WEBHOOK, ERROR_UNKNOWN_CHANNEL):
                 state.block_credential(credential, None, "notFound", discord_code)
+                DiscordMetrics.CREDENTIAL_BLOCKS.labels(credential.credential_type, "not_found").inc()
             return
 
         if status == 429:
             is_global = data.get("global", False)
             if is_global:
                 state.block_credential(credential, None, "cloudflareGlobalLimit", discord_code)
+                DiscordMetrics.CREDENTIAL_BLOCKS.labels(credential.credential_type, "global_rate_limit").inc()
                 return
 
     def execute_bot_once(self, user, method: str, url: str, bot: Optional[Bot] = None, json=None, params=None, files=None):
         state = self.get_user_state(user)
-        credential = state.acquire_token(bot)
+        credential = DiscordMetrics.acquire("bot", state.acquire_token, bot)
 
         headers = {}
         if credential.credential_type == "bot":
@@ -138,37 +142,48 @@ class DiscordManager:
 
     def execute_bot_with_retries(self, user, method: str, url: str, bot: Optional[Bot] = None, json=None, params=None, files=None):
         errors = []
+        discord_attempts = 0
+        unavailable_attempts = 0
 
-        for attempt in range(1, self.MAX_RETRIES + 1):
+        while discord_attempts < self.MAX_RETRIES:
             try:
                 response = self.execute_bot_once(user, method, url, bot=bot, json=json, params=params, files=files)
             except DiscordError as exc:
+                discord_attempts += 1
                 if exc.status in (429, 500, 502, 503):
                     errors.append(exc)
-                    time.sleep(exc.retry_after)
+                    DiscordMetrics.sleep("bot", "rate_limit" if exc.status == 429 else "server_error", exc.retry_after)
                     continue
                 else:
                     raise exc
-            except NoAvailableDiscordCredentialError as e:
-                print(f"CannotProcessDiscordRequestError: {str(e)}")
-                time.sleep(min(2 ** attempt, 5))
+            except NoAvailableDiscordCredentialError as exc:
+                if exc.retry_after is None:
+                    unavailable_attempts += 1
+                    errors.append(exc)
+                    if unavailable_attempts >= self.MAX_RETRIES:
+                        raise DiscordErrorMaxRetries(errors)
+                    delay = min(2 ** unavailable_attempts, 5)
+                else:
+                    delay = exc.retry_after
+                DiscordMetrics.sleep("bot", "credential_unavailable", max(delay, 0.1))
                 continue
 
             if response.is_success:
                 return response
 
-            errors.append(response)
+            discord_attempts += 1
+            errors.append(DiscordError(response))
 
         raise DiscordErrorMaxRetries(errors)
 
     def execute_webhook_once(self, user, method: str, path: str, webhook: Optional[Webhook] = None, json=None, params=None, files=None):
         state = self.get_user_state(user)
-        credential = state.acquire_webhook(webhook)
+        credential = DiscordMetrics.acquire("webhook", state.acquire_webhook, webhook)
 
         url = f"{credential.secret}{path}"
 
         try:
-            response = self._raw.client.request(
+            response = DiscordMetrics.request("webhook", self._raw.client.request,
                 method=method,
                 url=url,
                 json=json,
@@ -188,27 +203,42 @@ class DiscordManager:
 
     def execute_webhook_with_retries(self, user, method: str, path: str, webhook: Optional[Webhook] = None, json=None, params=None, files=None):
         errors = []
+        discord_attempts = 0
+        unavailable_attempts = 0
 
-        for attempt in range(1, self.MAX_RETRIES + 1):
+        while discord_attempts < self.MAX_RETRIES:
             try:
                 response = self.execute_webhook_once(user, method, path=path, webhook=webhook, json=json, params=params, files=files)
             except DiscordError as exc:
+                discord_attempts += 1
                 if exc.status in (429, 500, 502, 503):
                     errors.append(exc)
-                    time.sleep(exc.retry_after)
+                    DiscordMetrics.sleep("webhook", "rate_limit" if exc.status == 429 else "server_error", exc.retry_after)
                     continue
                 else:
                     raise exc
-            except CannotProcessDiscordRequestError as e:
-                if isinstance(e, NoAvailableDiscordCredentialError):
-                    raise
-                time.sleep(min(2 ** attempt, 10))
+            except NoAvailableDiscordCredentialError as exc:
+                if exc.retry_after is None:
+                    unavailable_attempts += 1
+                    errors.append(exc)
+                    if unavailable_attempts >= self.MAX_RETRIES:
+                        raise DiscordErrorMaxRetries(errors)
+                    delay = min(2 ** unavailable_attempts, 10)
+                else:
+                    delay = exc.retry_after
+                DiscordMetrics.sleep("webhook", "credential_unavailable", max(delay, 0.1))
+                continue
+            except CannotProcessDiscordRequestError as exc:
+                discord_attempts += 1
+                errors.append(exc)
+                DiscordMetrics.sleep("webhook", "cannot_process", min(2 ** discord_attempts, 10))
                 continue
 
             if response.is_success:
                 return response
 
-            errors.append(response)
+            discord_attempts += 1
+            errors.append(DiscordError(response))
 
         raise DiscordErrorMaxRetries(errors)
 
@@ -266,6 +296,10 @@ class DiscordService:
     def get_message(self, user, channel_id: str, message_id: str, retries: bool = True) -> dict:
         key = cache_service.get_discord_message_key(message_id)
         cached = cache.get(key)
+        metric_context = DiscordMetrics._cache_result.get()
+        if metric_context is not None:
+            metric_context["result"] = "hit" if cached else "miss"
+            DiscordMetrics.FILE_URL_CACHE.labels(metric_context["result"]).inc()
         if cached:
             return cached
 
@@ -289,6 +323,10 @@ class DiscordService:
         return self.manager.execute_bot_with_retries(user, "POST", path, json=payload)
 
     def get_file_url(self, user, message_id: str, attachment_id: str, channel_id: str, retries: bool = True) -> str:
+        with DiscordMetrics.file_url_resolution():
+            return self._resolve_file_url(user, message_id, attachment_id, channel_id, retries)
+
+    def _resolve_file_url(self, user, message_id, attachment_id, channel_id, retries):
         message = self.get_message(user, channel_id, message_id, retries)
         for attachment in message.get("attachments", []):
             if attachment.get("id") == attachment_id:

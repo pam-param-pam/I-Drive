@@ -113,7 +113,7 @@ urlpatterns = [
     path("ultraDownload/fragments/<fragment_id>", ['GET'], get_fragment_url_view, name="returns fragment metadata and discord fetch url"),
 
     path("zip", ["POST"], create_zip_model_view, name="create zip model"),
-    path('zip/<zip_id>/stream', ['GET'], stream_zip_files),
+    path('zip/<zip_id>/stream', ['GET'], stream_zip_files, name="stream_zip"),
 
     django_path("auth/token/login", login_per_device_view, name="login"),
     django_path("auth/token/logout", logout_per_device_view, name="logout"),

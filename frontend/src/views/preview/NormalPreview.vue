@@ -70,6 +70,7 @@ export default {
          if (pos) {
             return pos.timestamp
          }
+          return null
       },
 
       headerButtons() {

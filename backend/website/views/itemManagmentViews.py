@@ -4,9 +4,10 @@ from rest_framework.permissions import IsAuthenticated
 
 from website.auth.permissions import PrincipalFactory, extract_resource_credentials
 from website.auth.throttle import FolderPasswordThrottle, defaultAuthUserThrottle
-from website.core.Serializers import MomentSerializer, SubtitleSerializer, TagSerializer, ZipSerializer
+from website.core.Serializers import FolderSerializer, MomentSerializer, SubtitleSerializer, TagSerializer, ZipSerializer
 from website.core.helpers import extract_key
 from website.core.http.utils import build_response
+from website.queries.display import load_folder_display
 from website.services import namespace_service, zip_service
 from website.services.file_service import FileService
 from website.services.folder_service import FolderService
@@ -25,7 +26,11 @@ def create_folder_view(request):
     parent_id = str(extract_key(request.data, "parent_id"))
     name = extract_key(request.data, "name")
     folder = FolderService.create(principal, parent_id, name, credentials)
-    return JsonResponse({"id": folder.folder_id})
+    return JsonResponse(
+        FolderSerializer.serialize_dict(
+            load_folder_display(folder.folder_id, principal.user_id)
+        )
+    )
 
 
 @api_view(["PATCH"])

@@ -118,17 +118,15 @@
                     @blur="clearSuggestions('tagSuggestionsInclude')"
                   />
                   <Transition name="fade">
-                     <div>
-                        <div v-if="tagSuggestionsInclude.length" class="suggestions">
-                           <div
-                             v-for="tag in tagSuggestionsInclude"
-                             :key="tag.id"
-                             class="suggestion"
-                             @mousedown.prevent
-                             @click="addSelectedTag(tag)"
-                           >
-                              {{ tag.name }}
-                           </div>
+                     <div v-if="tagSuggestionsInclude.length" class="suggestions">
+                        <div
+                          v-for="tag in tagSuggestionsInclude"
+                          :key="tag.id"
+                          class="suggestion"
+                          @mousedown.prevent
+                          @click="addSelectedTag(tag)"
+                        >
+                           {{ tag.name }}
                         </div>
                      </div>
                   </Transition>

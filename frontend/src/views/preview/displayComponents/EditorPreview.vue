@@ -61,7 +61,6 @@ import "ace-builds/src-noconflict/ext-language_tools"
 import DOMPurify from "dompurify"
 import modelist from "ace-builds/src-noconflict/ext-modelist"
 import Action from "@/components/header/Action.vue"
-import HeaderBar from "@/components/header/HeaderBar.vue"
 import { marked } from "marked"
 import markedKatex from "marked-katex-extension"
 import { editFile, getFileRawData } from "@/api/files.js"
@@ -77,8 +76,7 @@ import { upload } from "@/transfers/upload/utils/uploadHelper.js"
 
 export default {
    components: {
-      Action,
-      HeaderBar
+       Action
    },
 
    props: ["src", "file", "readonly"],

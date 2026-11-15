@@ -35,6 +35,9 @@ class CannotProcessDiscordRequestError(IDriveException):
 
 class NoAvailableDiscordCredentialError(CannotProcessDiscordRequestError):
     """Raised when no Discord credential can serve the request right now."""
+    def __init__(self, message, retry_after=None):
+        self.retry_after = retry_after
+        super().__init__(message)
 
 class RangeNotSatisfiable(IDriveException):
     """Raised when the supplied header range is not satisfiable"""
@@ -101,27 +104,15 @@ class DiscordError(IDriveException):
         return f'Discord error-> {self.status}: {self.message}\ncode={self.code}'
 
 class DiscordErrorMaxRetries(IDriveException):
-    def __init__(self, errors: list[Response]):
+    def __init__(self, errors: list[Exception]):
         self.errors = errors
+        super().__init__(self.__str__())
 
     def __str__(self):
-        lines = []
-
-        for idx, res in enumerate(self.errors, start=1):
-            try:
-                body_preview = res.text
-                if len(body_preview) > 300:
-                    body_preview = body_preview[:300] + "…"
-            except:
-                body_preview = "<no body>"
-
-            lines.append(
-                f"Attempt {idx}: "
-                f"status={res.status_code} "
-                f"body={body_preview}"
-            )
-
-        return "\n".join(lines)
+        return "\n".join(
+            f"Attempt {idx}: {type(error).__name__}: {error}"
+            for idx, error in enumerate(self.errors, start=1)
+        )
 
 @dataclass(frozen=True)
 class PasswordChallenge:

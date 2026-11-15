@@ -95,7 +95,9 @@ export const useWebSocketStore = defineStore("websocket", {
          if (!state) return
 
          if (state.socket) {
-            try { state.socket.close() } catch (_) {}
+            try { state.socket.close() } catch (_) {
+               // The socket may already be closed.
+            }
          }
 
          if (state.pingIntervalId) {
@@ -125,7 +127,9 @@ export const useWebSocketStore = defineStore("websocket", {
 
             if (now - state.lastPing > state.pingTimeout) {
                console.warn(`[WS:${key}] heartbeat timeout`)
-               try { state.socket?.close() } catch (_) {}
+               try { state.socket?.close() } catch (_) {
+                  // The socket may already be closed.
+               }
             }
          }, 2500)
       },

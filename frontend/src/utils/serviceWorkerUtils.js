@@ -6,7 +6,6 @@ async function handleServiceWorkerMessage(event) {
    const message = event.data
 
    if (message?.type === "SW_LOG") {
-      return
       console.log("[SW LOGS] " + message.message)
       return
    }

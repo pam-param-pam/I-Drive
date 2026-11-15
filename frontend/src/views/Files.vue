@@ -38,8 +38,6 @@ import FileListing from "@/components/FileListing.vue"
 import { getUploader } from "@/transfers/upload/Uploader.js"
 import axios from "axios"
 import { resolveItemAction } from "@/utils/common.js"
-import HeaderBar from "@/components/header/HeaderBar.vue"
-import Search from "@/components/Search.vue"
 import { uploadType } from "@/transfers/upload/constants.js"
 import { smartDownload } from "@/utils/downloadUtils.js"
 import { cancelRequestBySignature } from "@/axios/helper.js"
@@ -49,7 +47,6 @@ export default {
    name: "files",
 
    components: {
-      Search, HeaderBar,
       Breadcrumbs,
       Errors,
       FileListing

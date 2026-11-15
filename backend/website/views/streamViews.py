@@ -3,7 +3,7 @@ from rest_framework.permissions import AllowAny
 
 from website.auth.permissions import PrincipalFactory
 from website.auth.throttle import MediaThrottle, NonCacheMediaThrottle
-from website.core.decorators import no_gzip
+from website.core.decorators import metric_labels, no_gzip
 from website.services import media_service
 from website.services.metric_service import record_stream_response
 
@@ -13,6 +13,7 @@ def _signed_principal(request, file_id, share_id=None):
 
 
 @api_view(["GET"])
+@metric_labels(endpoint_type="streaming")
 @throttle_classes([MediaThrottle])
 @permission_classes([AllowAny])
 def serve_thumbnail(request, file_id, thumbnail_id, share_id=None):
@@ -22,6 +23,7 @@ def serve_thumbnail(request, file_id, thumbnail_id, share_id=None):
 
 
 @api_view(["GET"])
+@metric_labels(endpoint_type="streaming")
 @throttle_classes([MediaThrottle])
 @permission_classes([AllowAny])
 def serve_subtitle(request, file_id, subtitle_id, share_id=None):
@@ -31,6 +33,7 @@ def serve_subtitle(request, file_id, subtitle_id, share_id=None):
 
 
 @api_view(["GET"])
+@metric_labels(endpoint_type="streaming")
 @throttle_classes([MediaThrottle])
 @permission_classes([AllowAny])
 def serve_moment(request, file_id, moment_id, share_id=None):
@@ -40,6 +43,7 @@ def serve_moment(request, file_id, moment_id, share_id=None):
 
 
 @api_view(["GET"])
+@metric_labels(endpoint_type="streaming")
 @no_gzip
 @throttle_classes([NonCacheMediaThrottle])
 @permission_classes([AllowAny])
@@ -52,6 +56,7 @@ def stream_file(request, file_id, share_id=None):
 
 
 @api_view(["GET"])
+@metric_labels(endpoint_type="streaming")
 @no_gzip
 @throttle_classes([NonCacheMediaThrottle])
 @permission_classes([AllowAny])

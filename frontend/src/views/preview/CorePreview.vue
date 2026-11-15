@@ -119,6 +119,12 @@
               @previewEvent="onPreviewEvent"
               @error="onPreviewError"
             />
+            <EpubPreview
+               v-else-if="previewerType === 'epub'"
+               :src="fileSrcUrl"
+               :file="file"
+               @error="onPreviewError"
+            />
             <div v-else-if="file" class="info">
                <div class="title">
                   <i class="material-icons">feedback</i>
@@ -148,7 +154,7 @@
 
       <button
          :aria-label="$t('buttons.previous')"
-         :class="{ hidden: !hasPrevious || !showNav }"
+         :class="{ hidden: previewerType === 'epub' || !hasPrevious || !showNav }"
          :title="$t('buttons.previous')"
          @click="prev"
          @mouseleave="hoverNav = false"
@@ -158,7 +164,7 @@
       </button>
       <button
          :aria-label="$t('buttons.next')"
-         :class="{ hidden: !hasNext || !showNav }"
+         :class="{ hidden: previewerType === 'epub' || !hasNext || !showNav }"
          :title="$t('buttons.next')"
          @click="next"
          @mouseleave="hoverNav = false"
@@ -206,8 +212,8 @@ export default {
       OfficePreview: defineAsyncComponent(() =>
          import("@/views/preview/displayComponents/OfficePreview.vue")
       ),
-      VueReader: defineAsyncComponent(() =>
-         import("vue-reader")
+      EpubPreview: defineAsyncComponent(() =>
+         import("@/views/preview/displayComponents/EpubPreview.vue")
       ),
    },
 
@@ -282,6 +288,8 @@ export default {
 
          if ((this.file.name?.endsWith(".docx")) && this.notEmpty) return "office"
 
+         if (this.file.type === "Ebook" && this.file.name?.toLowerCase().endsWith(".epub") && this.notEmpty) return "epub"
+
          if ((this.file.type === "Code" || this.file.type === "Text" || this.file.type === "Database") && this.sizeAllowedForEditor) return "editor"
 
          return "unknown"
@@ -327,7 +335,7 @@ export default {
          return this.files.length > 1 && this.currentIndex > 0
       },
       disableSwipe() {
-         return this.previewerType === "image" || this.previewerType === "editor"
+         return this.previewerType === "image" || this.previewerType === "editor" || this.previewerType === "epub"
       }
    },
 
@@ -512,6 +520,8 @@ export default {
 
       key(event) {
          if (this.currentPrompt !== null) return
+
+         if (this.previewerType === "epub" && (event.which === 37 || event.which === 39)) return
 
          if (event.which === 39) {
             // right arrow

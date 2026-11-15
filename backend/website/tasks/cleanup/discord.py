@@ -21,6 +21,10 @@ def bulk_delete_messages(user, channel_id, message_ids):
     if not message_ids:
         return
 
+    if len(message_ids) == 1:
+        delete_single_safe(user, channel_id, message_ids[0])
+        return
+
     discord.bulk_delete_messages(user, channel_id, message_ids)
 
 
@@ -33,6 +37,10 @@ def delete_single_safe(user, channel_id, message_id):
 
 
 def flush_bulk(user, channel_id, message_ids):
+    if len(message_ids) == 1:
+        delete_single_safe(user, channel_id, message_ids[0])
+        return
+
     try:
         discord.bulk_delete_messages(user, channel_id, message_ids)
     except DiscordError as error:
@@ -40,13 +48,13 @@ def flush_bulk(user, channel_id, message_ids):
             raise
 
 
-def process_channel(user, channel, days):
+def process_channel(user, channel, days: int | None):
     deleted = 0
     bulk_candidates = []
 
     now = datetime.now(timezone.utc)
     six_hours_ago = now - timedelta(hours=6)
-    cutoff = now - timedelta(days=days)
+    cutoff = now - timedelta(days=days) if days is not None else None
 
     try:
         for discord_message in discord.fetch_all_messages(user, channel.discord_id):
@@ -56,7 +64,7 @@ def process_channel(user, channel, days):
             if timestamp > six_hours_ago:
                 continue
 
-            if timestamp < cutoff:
+            if cutoff is not None and timestamp < cutoff:
                 break
 
             if query_attachments(message_id=msg_id):
@@ -85,7 +93,7 @@ def process_channel(user, channel, days):
     return deleted
 
 
-def cleanup_dangling_discord_files(user_id: int, days: int = 2):
+def cleanup_dangling_discord_files(user_id: int, days: int | None = 2):
     user = User.objects.get(id=user_id)
 
     total_deleted = 0

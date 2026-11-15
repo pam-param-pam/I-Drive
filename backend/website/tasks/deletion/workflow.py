@@ -16,7 +16,7 @@ from website.auth.permissions.contexts import Fact, ResourceRef, ResourceType
 from website.celery import app
 from website.core.errors import (
     CannotProcessDiscordRequestError, DiscordBlockError, DiscordError,
-    DiscordErrorMaxRetries, HttpxError,
+    DiscordErrorMaxRetries, HttpxError, NoAvailableDiscordCredentialError,
 )
 from website.core.http.context import RequestContext
 from website.discord.Discord import discord
@@ -38,6 +38,7 @@ from website.websockets.utils import send_message
 
 logger = logging.getLogger(__name__)
 FILE_BATCH_SIZE = 50
+FILE_BATCH_MAX_BYTES = 250 * 1024 * 1024
 JOB_LEASE = timedelta(minutes=10)
 MAX_BACKOFF = timedelta(minutes=30)
 MAX_CONSECUTIVE_FAILURES = 8
@@ -71,10 +72,17 @@ def _is_retryable(error):
     if isinstance(error, DiscordError):
         return error.status == 429 or error.status >= 500
     if isinstance(error, DiscordErrorMaxRetries):
-        return bool(error.errors) and all(response.status_code == 429 or response.status_code >= 500
-                                              for response in error.errors)
+        return bool(error.errors) and all(_is_retryable(attempt_error) for attempt_error in error.errors)
     return isinstance(error, (httpx.RequestError, HttpxError, DiscordBlockError,
                               CannotProcessDiscordRequestError, OperationalError, InterfaceError))
+
+
+def _is_credential_wait(error):
+    if isinstance(error, NoAvailableDiscordCredentialError):
+        return True
+    if isinstance(error, DiscordErrorMaxRetries):
+        return bool(error.errors) and all(_is_credential_wait(attempt_error) for attempt_error in error.errors)
+    return False
 
 
 def _schedule_next_pending(owner_id):
@@ -107,7 +115,11 @@ def _acquire_job(job_id):
         job.claim_token = token
         job.claimed_at = job.heartbeat_at = now
         job.state = DeletionJob.State.RUNNING
-        job.save(update_fields=["claim_token", "claimed_at", "heartbeat_at", "state"])
+        job.next_attempt_at = None
+        job.error = ""
+        job.save(update_fields=[
+            "claim_token", "claimed_at", "heartbeat_at", "state", "next_attempt_at", "error",
+        ])
         return job.requested_by_id, token
 
 
@@ -122,13 +134,32 @@ def _oldest_leaf(root):
     return current
 
 
+def _bounded_file_ids(rows):
+    """Select an ordered batch capped by item count and summed logical size."""
+    selected = []
+    total_size = 0
+    for file_id, size in rows:
+        if selected and total_size + size > FILE_BATCH_MAX_BYTES:
+            break
+        selected.append(str(file_id))
+        total_size += size
+        if len(selected) >= FILE_BATCH_SIZE:
+            break
+    return selected
+
+
+def _next_file_ids(queryset):
+    rows = queryset.order_by("id").values_list("id", "size")[:FILE_BATCH_SIZE]
+    return _bounded_file_ids(rows)
+
+
 def _next_work(job_id, owner_id):
     now = timezone.now()
     direct = File.objects.filter(owner_id=owner_id, deletion_job_id=job_id, deletion_is_root=True)
     due = direct.filter(Q(deletion_next_attempt_at__isnull=True) | Q(deletion_next_attempt_at__lte=now))
-    ids = list(due.order_by("id").values_list("id", flat=True)[:FILE_BATCH_SIZE])
+    ids = _next_file_ids(due)
     if ids:
-        return "files", [str(value) for value in ids], None
+        return "files", ids, None
     next_attempt_at = direct.filter(deletion_next_attempt_at__gt=now).order_by(
         "deletion_next_attempt_at",
     ).values_list("deletion_next_attempt_at", flat=True).first()
@@ -138,9 +169,9 @@ def _next_work(job_id, owner_id):
         leaf = _oldest_leaf(root)
         files = File.objects.filter(owner_id=owner_id, parent_id=leaf.pk)
         due_files = files.filter(Q(deletion_next_attempt_at__isnull=True) | Q(deletion_next_attempt_at__lte=now))
-        ids = list(due_files.order_by("id").values_list("id", flat=True)[:FILE_BATCH_SIZE])
+        ids = _next_file_ids(due_files)
         if ids:
-            return "files", [str(value) for value in ids], root
+            return "files", ids, root
         if files.exists():
             retry_at = files.filter(deletion_next_attempt_at__gt=now).order_by(
                 "deletion_next_attempt_at",
@@ -281,12 +312,20 @@ def _execute_webhook_operation(user, operation):
             raise
 
 
+def _remote_worker_count(state, credential_type, operation_count):
+    # Keep one worker when every credential is temporarily unavailable so the
+    # normal Discord retry path can report the retryable error. Otherwise let
+    # the available bot credentials drive request concurrency.
+    available = max(state.get_available_credential_count(credential_type), 1)
+    if credential_type == "webhook":
+        return 1
+    return min(MAX_DISCORD_WORKERS, available, operation_count)
+
+
 def _execute_remote_operations(job_id, token, user, state, credential_type, operations, worker):
     if not operations:
         return
-    available = min(state.get_available_credential_count(credential_type), 1)
-
-    max_workers = 1 if credential_type == "webhook" else min(MAX_DISCORD_WORKERS, available, len(operations))
+    max_workers = _remote_worker_count(state, credential_type, len(operations))
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = [executor.submit(worker, user, operation) for operation in operations]
         for future in as_completed(futures):
@@ -416,7 +455,18 @@ def _release_job(job_id, token, error=None, next_attempt_at=None):
             max_file_attempts = attempts.order_by("-deletion_attempts").values_list(
                 "deletion_attempts", flat=True,
             ).first() or 0
-            if (_is_retryable(error) and job.consecutive_failures < MAX_CONSECUTIVE_FAILURES
+            if _is_credential_wait(error):
+                job.consecutive_failures = 0
+                job.next_attempt_at = timezone.now() + _retry_delay(1, error)
+                attempts.filter(deletion_attempts__gt=0).update(
+                    deletion_claim_token=None, deletion_claimed_at=None,
+                    deletion_attempts=F("deletion_attempts") - 1,
+                    deletion_next_attempt_at=job.next_attempt_at, deletion_last_error=job.error,
+                )
+                context = RequestContext.deserialize(job.request_context)
+                transaction.on_commit(lambda: send_message("toasts.deletionRetrying",
+                    {"percentage": job.last_progress_percentage}, finished=False, context=context), robust=True)
+            elif (_is_retryable(error) and job.consecutive_failures < MAX_CONSECUTIVE_FAILURES
                     and max_file_attempts < MAX_CONSECUTIVE_FAILURES):
                 job.next_attempt_at = timezone.now() + _retry_delay(job.consecutive_failures, error)
                 attempts.update(deletion_claim_token=None, deletion_claimed_at=None,

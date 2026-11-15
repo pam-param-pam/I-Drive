@@ -82,7 +82,9 @@ export async function fastVideoThumbnail(
 
       const onVisibilityChange = () => {
          if (!document.hidden && waitingForSeek) {
-            try { video.currentTime = targetTime } catch {}
+             try { video.currentTime = targetTime } catch {
+                // Seeking can fail while the media element is being reset.
+             }
          }
       }
 
@@ -132,7 +134,9 @@ export async function fastVideoThumbnail(
             if (next !== null) {
                waitingForSeek = true
                targetTime = next
-               try { video.currentTime = targetTime } catch {}
+               try { video.currentTime = targetTime } catch {
+                  // Seeking can fail while the media element is being reset.
+               }
                return
             }
          }
@@ -189,7 +193,9 @@ export async function slowVideoCover(
 
       const onVisibilityChange = () => {
          if (!document.hidden && waitingForSeek) {
-            try { video.currentTime = targetTime } catch {}
+             try { video.currentTime = targetTime } catch {
+                // Seeking can fail while the media element is being reset.
+             }
          }
       }
 
@@ -204,7 +210,9 @@ export async function slowVideoCover(
          index++
          waitingForSeek = true
 
-         try { video.currentTime = targetTime } catch {}
+         try { video.currentTime = targetTime } catch {
+            // Seeking can fail while the media element is being reset.
+         }
       }
 
       function finish() {
@@ -266,7 +274,9 @@ export async function slowVideoCover(
                })
 
                blobs.push(blob)
-            } catch {}
+            } catch {
+               // Skip frames that cannot be encoded and try the next one.
+            }
          }
 
          seekNext()

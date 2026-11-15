@@ -113,7 +113,6 @@ import router from "@/router/index.js"
 import throttle from "lodash.throttle"
 import { mapActions, mapState } from "pinia"
 import { useMainStore } from "@/stores/mainStore.js"
-import EncryptionMethod from "@/components/settings/EncryptionMethod.vue"
 import { changePassword } from "@/api/auth.js"
 import BaseSelect from "@/components/settings/EncryptionMethod.vue"
 import { ClientsideDecryptionMethods, encryptionMethods } from "@/utils/constants.js"
@@ -123,8 +122,7 @@ export default {
 
    components: {
       BaseSelect,
-      Languages,
-      EncryptionMethod
+       Languages
    },
 
    data() {

@@ -27,8 +27,8 @@ constantly==23.10.4
 cron-descriptor==1.4.5
 cryptography==47.0.0
 daphne==4.2.1
-uvicorn[standard]
-gunicorn
+uvicorn[standard]==0.49.0
+gunicorn==26.0.0
 Django==6.0.4
 django-admin-easy==0.8.0
 django-celery-beat==2.9.0
