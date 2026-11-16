@@ -30,7 +30,7 @@ class ThumbnailMutationResult:
     removed_attachments: tuple[DiscordAttachmentMixin, ...] = ()
 
 
-def _validated_thumbnail_values(file_obj: File, data: dict) -> dict:
+def _validated_thumbnail_values(file_obj: File, data: dict, attachment_resolver=None) -> dict:
     """Validate thumbnail eligibility and bind its remote attachment to the file owner."""
     if file_obj.type not in ("Video", "Raw image", "Image", "Audio"):
         raise BadRequestError(f"Thumbnail is not allowed for file type: {file_obj.type}")
@@ -42,13 +42,19 @@ def _validated_thumbnail_values(file_obj: File, data: dict) -> dict:
         validate_key(data, "key", str, default=None),
         validate_key(data, "iv", str, default=None),
     )
-    author = get_discord_author(file_obj.owner_id, author_id)
+    if attachment_resolver is None:
+        channel = get_discord_channel(file_obj.owner_id, channel_id)
+        author = get_discord_author(file_obj.owner_id, author_id)
+    else:
+        if attachment_resolver.owner_id != file_obj.owner_id:
+            raise ValueError("Attachment resolver owner does not match the file owner")
+        channel, author = attachment_resolver.resolve(channel_id, author_id)
     values = {
         "file": file_obj,
         "size": validate_key(data, "size", int, checks=[IsPositive]),
         "key": key,
         "iv": iv,
-        "channel": get_discord_channel(file_obj.owner_id, channel_id),
+        "channel": channel,
         "message_id": validate_key(data, "message_id", str, checks=[IsSnowflake]),
         "attachment_id": validate_key(data, "attachment_id", str, checks=[IsSnowflake]),
         "author": author,
@@ -74,9 +80,15 @@ class ThumbnailService:
         ThumbnailService._cleanup_cache(file_id)
 
     @staticmethod
+    def prepare_for_new_file(file_obj: File, data: dict, attachment_resolver=None) -> Thumbnail:
+        """Validate and construct an unsaved thumbnail for FileService.create()."""
+        values = _validated_thumbnail_values(file_obj, data, attachment_resolver)
+        return Thumbnail(**values, upload_generated=True)
+
+    @staticmethod
     def add_to_new_file(file_obj: File, data: dict) -> Thumbnail:
-        values = _validated_thumbnail_values(file_obj, data)
-        thumbnail = Thumbnail.objects.create(**values, upload_generated=True)
+        thumbnail = ThumbnailService.prepare_for_new_file(file_obj, data)
+        thumbnail.save(force_insert=True)
         set_thumbnail(file_obj, thumbnail)
         return thumbnail
 

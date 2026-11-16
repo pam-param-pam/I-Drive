@@ -24,6 +24,7 @@ def env_required(name: str) -> str:
 
 
 IS_DEV_ENV = env_bool("IS_DEV_ENV")
+SILK_ENABLED = IS_DEV_ENV and env_bool("SILK_ENABLED")
 BEHIND_NGINX = env_bool("BEHIND_NGINX")
 GRAFANA_URL = (
     "/grafana/d/idrive-overview/idrive-overview"
@@ -117,7 +118,7 @@ INSTALLED_APPS = [
 
 ]
 
-if IS_DEV_ENV:
+if SILK_ENABLED:
     INSTALLED_APPS.append('silk')
 
 DJOSER = {
@@ -143,7 +144,7 @@ MIDDLEWARE = [
     'django_prometheus.middleware.PrometheusAfterMiddleware',
 ]
 
-if IS_DEV_ENV:
+if SILK_ENABLED:
     # Keep profiling and captured request/query data out of production.
     MIDDLEWARE.insert(2, 'silk.middleware.SilkyMiddleware')
 

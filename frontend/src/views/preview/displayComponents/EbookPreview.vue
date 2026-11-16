@@ -1,5 +1,5 @@
 <template>
-   <div class="epub-preview" :class="{ dark: isDark }" @keydown.esc.stop.prevent="tocOpen = false">
+   <div class="epub-preview" :class="{ dark: isDark, scrolled: isScrolled }" @keydown.esc.stop.prevent="tocOpen = false">
       <VueReader v-if="book" :key="file.id" :url="book" :location="savedLocation" :showToc="false"
          :tocChanged="onTocChanged" :getRendition="onRendition" @update:location="onRelocated">
       </VueReader>
@@ -7,6 +7,13 @@
          <button class="epub-menu-toggle" type="button" aria-label="Table of contents"
             aria-controls="epub-contents" :aria-expanded="tocOpen" @click="tocOpen = !tocOpen">
             <i class="material-icons" aria-hidden="true">menu</i>
+         </button>
+         <button v-if="supportsFlow" class="epub-flow-toggle" type="button"
+            :aria-label="`Switch to ${isScrolled ? 'paginated' : 'scrolled'} view`"
+            :aria-pressed="isScrolled" :title="`Switch to ${isScrolled ? 'paginated' : 'scrolled'} view`"
+            @click="toggleReadingMode">
+            <i class="material-icons" aria-hidden="true">{{ isScrolled ? 'view_agenda' : 'auto_stories' }}</i>
+            <span>{{ isScrolled ? 'Scroll' : 'Pages' }}</span>
          </button>
          <div v-if="tocOpen" class="epub-menu-backdrop" @click="tocOpen = false"></div>
          <nav v-if="tocOpen" id="epub-contents" class="epub-menu" aria-label="Table of contents">
@@ -39,12 +46,18 @@ export default {
    emits: ["error"],
    data() {
       return { book: null, requestController: null, rendition: null, toc: [], tocOpen: false,
-         currentChapterHref: null, savedLocation: undefined, pageNumber: null, pageCount: null }
+         currentChapterHref: null, savedLocation: undefined, pageNumber: null, pageCount: null,
+         readingMode: "paginated", supportsFlow: false, boundaryWheelDistance: 0,
+         boundaryWheelTimer: null, boundaryWheelRenderer: null, loadedSectionIndex: null,
+         sectionAnimation: null }
    },
    computed: {
       ...mapState(useMainStore, ["settings"]),
       isDark() {
          return this.settings?.theme === "dark"
+      },
+      isScrolled() {
+         return this.readingMode === "scrolled"
       },
       positionKey() {
          const prefix = this.file?.name?.toLowerCase().endsWith(".epub") ? "epub" : "book"
@@ -80,8 +93,11 @@ export default {
          immediate: true,
          async handler(src) {
             this.requestController?.abort()
+            this.removeBoundaryWheelListener()
+            this.removeSectionAnimationListener()
             this.book = null
             this.rendition = null
+            this.supportsFlow = false
             this.toc = []
             this.tocOpen = false
             this.currentChapterHref = null
@@ -92,8 +108,10 @@ export default {
 
             try {
                this.savedLocation = localStorage.getItem(this.positionKey) ?? undefined
+               const readingMode = localStorage.getItem("idrive:book:reading-mode")
+               this.readingMode = readingMode === "scrolled" ? "scrolled" : "paginated"
             } catch (error) {
-               console.warn("Could not restore ebook reading position", error)
+               console.warn("Could not restore ebook reader preferences", error)
             }
 
             const controller = new AbortController()
@@ -133,8 +151,88 @@ export default {
       },
       onRendition(rendition) {
          this.rendition = markRaw(rendition)
-         rendition.renderer?.setAttribute("max-inline-size", "900px")
+         const renderer = rendition.renderer
+         this.supportsFlow = renderer?.localName === "foliate-paginator"
+         renderer?.setAttribute("max-inline-size", "900px")
+         rendition.addEventListener("load", this.onSectionLoad)
+         if (this.supportsFlow) {
+            renderer.addEventListener("wheel", this.onBoundaryWheel, { passive: true })
+            this.boundaryWheelRenderer = renderer
+         }
+         this.applyReadingMode()
          this.applyBookTheme()
+      },
+      onSectionLoad(event) {
+         const sectionIndex = event.detail?.index
+         if (!Number.isInteger(sectionIndex)) return
+
+         const previousIndex = this.loadedSectionIndex
+         this.loadedSectionIndex = sectionIndex
+         if (previousIndex === null || previousIndex === sectionIndex
+            || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+
+         this.sectionAnimation?.cancel()
+         const offset = sectionIndex > previousIndex ? "14px" : "-14px"
+         this.sectionAnimation = markRaw(this.rendition.animate([
+            { opacity: 0.35, transform: `translateY(${offset})` },
+            { opacity: 1, transform: "translateY(0)" }
+         ], { duration: 180, easing: "cubic-bezier(0.2, 0, 0, 1)" }))
+      },
+      removeSectionAnimationListener() {
+         this.rendition?.removeEventListener("load", this.onSectionLoad)
+         this.sectionAnimation?.cancel()
+         this.sectionAnimation = null
+         this.loadedSectionIndex = null
+      },
+      onBoundaryWheel(event) {
+         if (!this.isScrolled || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
+
+         const renderer = this.boundaryWheelRenderer
+         if (!renderer) return
+         const goingForward = event.deltaY > 0
+         const atBoundary = goingForward
+            ? renderer.viewSize - renderer.end <= 2
+            : renderer.start <= 0
+         if (!atBoundary) {
+            this.resetBoundaryWheel()
+            return
+         }
+
+         const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? renderer.size : 1
+         this.boundaryWheelDistance += event.deltaY * multiplier
+         clearTimeout(this.boundaryWheelTimer)
+         this.boundaryWheelTimer = setTimeout(() => {
+            if (Math.abs(this.boundaryWheelDistance) >= 80) {
+               if (this.boundaryWheelDistance > 0) this.rendition?.next()
+               else this.rendition?.prev()
+            }
+            this.resetBoundaryWheel()
+         }, 60)
+      },
+      resetBoundaryWheel() {
+         clearTimeout(this.boundaryWheelTimer)
+         this.boundaryWheelTimer = null
+         this.boundaryWheelDistance = 0
+      },
+      removeBoundaryWheelListener() {
+         this.boundaryWheelRenderer?.removeEventListener("wheel", this.onBoundaryWheel)
+         this.boundaryWheelRenderer = null
+         this.resetBoundaryWheel()
+      },
+      toggleReadingMode() {
+         this.readingMode = this.isScrolled ? "paginated" : "scrolled"
+         try {
+            localStorage.setItem("idrive:book:reading-mode", this.readingMode)
+         } catch (error) {
+            console.warn("Could not save ebook reading mode", error)
+         }
+         this.applyReadingMode()
+      },
+      applyReadingMode() {
+         const renderer = this.rendition?.renderer
+         if (!this.supportsFlow || !renderer) return
+         if (this.isScrolled) renderer.setAttribute("flow", "scrolled")
+         else renderer.removeAttribute("flow")
       },
       applyBookTheme() {
          const color = this.isDark ? "#f0f0f0" : "#20292f"
@@ -144,6 +242,8 @@ export default {
    },
    beforeUnmount() {
       this.requestController?.abort()
+      this.removeBoundaryWheelListener()
+      this.removeSectionAnimationListener()
    }
 }
 </script>
@@ -171,6 +271,19 @@ export default {
    inset: 50px clamp(28px, 2vw, 36px) 20px;
 }
 
+.epub-preview :deep(foliate-view) {
+   display: block;
+   height: 100%;
+}
+
+.epub-preview.scrolled :deep(.reader) {
+   bottom: 36px;
+}
+
+.epub-preview.scrolled :deep(.arrow) {
+   display: none;
+}
+
 .epub-preview :deep(.titleArea) {
    display: none;
 }
@@ -196,6 +309,36 @@ export default {
    background: var(--surfacePrimary, #fff);
    color: var(--textPrimary, #20292f);
    cursor: pointer;
+}
+
+.epub-flow-toggle {
+   display: flex;
+   align-items: center;
+   gap: 6px;
+   position: absolute;
+   z-index: 3;
+   top: 10px;
+   right: 10px;
+   height: 34px;
+   padding: 0 10px;
+   border: 0;
+   border-radius: 4px;
+   background: var(--surfacePrimary, #fff);
+   color: var(--textPrimary, #20292f);
+   cursor: pointer;
+}
+
+.epub-flow-toggle:hover,
+.epub-flow-toggle:focus-visible {
+   background: var(--surfaceSecondary, #eee);
+}
+
+.epub-flow-toggle .material-icons {
+   font-size: 20px;
+}
+
+.epub-flow-toggle span {
+   font-size: 0.85em;
 }
 
 .epub-menu-backdrop {

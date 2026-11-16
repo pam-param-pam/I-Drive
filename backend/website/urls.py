@@ -2,10 +2,8 @@ from django.conf import settings
 from django.contrib import admin
 from django.http import HttpResponseNotAllowed, HttpResponseNotFound
 from django.urls import path as django_path
-from django.urls import re_path
 from django.urls import include
 from django.views.decorators.csrf import csrf_exempt
-from django.views.static import serve
 
 from .views.authViews import login_per_device_view, logout_per_device_view, register_user_view, get_qr_session_view, authenticate_qr_session_view, get_qr_session_device_info_view, \
     cancel_pending_qr_session_view, change_password_view, healthcheck_view, list_active_devices_view, logout_all_devices_view, revoke_device_view
@@ -167,10 +165,8 @@ urlpatterns = [
 
     django_path('test/<user_id>', get_discord_state),
 
-    re_path(r'^static/(?P<path>.*)$', serve, {'document_root': settings.STATIC_ROOT}),
-
     # 80 endpoints
 ]
 
-if settings.IS_DEV_ENV:
+if settings.SILK_ENABLED:
     urlpatterns.append(django_path('silk/', include('silk.urls', namespace='silk')))

@@ -241,6 +241,7 @@ echo "Generating .env..."
 cat > .env <<EOF
 # never run with true in PROD
 IS_DEV_ENV=${IS_DEV_ENV}
+SILK_ENABLED=false
 
 # http or https
 PROTOCOL=${PROTOCOL}

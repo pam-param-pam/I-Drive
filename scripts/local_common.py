@@ -20,6 +20,7 @@ LOCAL_COMPOSE_FILE = PROJECT_DIR / "local-testing.docker-compose.yml"
 
 DEFAULT_ENVIRONMENT = {
     "IS_DEV_ENV": "True",
+    "SILK_ENABLED": "False",
     "BEHIND_NGINX": "False",
     "PROTOCOL": "http",
     "DEPLOYMENT_HOST": "localhost",

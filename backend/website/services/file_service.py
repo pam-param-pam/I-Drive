@@ -22,9 +22,9 @@ from website.core.validators.GeneralChecks import (
     IsPositive, IsSnowflake, IsValidItemName, Max, MaxLength, NotEmpty,
     NotNegative)
 from website.models import (
-    AudioTrack, File, Fragment, MediaPosition,
+    AudioTrack, Channel, File, Fragment, MediaPosition,
     Moment, Subtitle, SubtitleTrack, Tag, Thumbnail, VideoMetadata,
-    VideoMetadataTrackMixin, VideoTrack)
+    VideoMetadataTrackMixin, VideoTrack, Webhook)
 from website.models.file_related_models import PhotoMetadata, RawMetadata
 from website.models.other_models import RawExtractionClaim
 from website.models.mixin_models import DiscordAttachmentMixin, ItemState
@@ -55,6 +55,61 @@ class FileCreateResult:
     file_id: str
     resource_version: int
     created: bool
+
+
+@dataclass(frozen=True)
+class AttachmentResolver:
+    """Owner-scoped attachment relations preloaded once for a create request."""
+    owner_id: int
+    channels: dict[str, Channel]
+    authors: dict[str, Webhook]
+
+    @classmethod
+    def from_files(cls, owner_id: int, files_data: list[dict]) -> "AttachmentResolver":
+        channel_ids: set[str] = set()
+        author_ids: set[str] = set()
+
+        for file_data in files_data:
+            if not isinstance(file_data, dict):
+                continue
+            attachments = []
+            for key in ("fragments", "subtitles"):
+                values = file_data.get(key, [])
+                if isinstance(values, list):
+                    attachments.extend(values)
+            if isinstance(file_data.get("thumbnail"), dict):
+                attachments.append(file_data["thumbnail"])
+
+            for attachment in attachments:
+                if not isinstance(attachment, dict):
+                    continue
+                channel_id = attachment.get("channel_id")
+                author_id = attachment.get("message_author_id")
+                if isinstance(channel_id, str):
+                    channel_ids.add(channel_id)
+                if isinstance(author_id, str):
+                    author_ids.add(author_id)
+
+        channels = {
+            str(channel.discord_id): channel
+            for channel in Channel.objects.filter(owner_id=owner_id, discord_id__in=channel_ids)
+        }
+        authors = {
+            str(author.discord_id): author
+            for author in Webhook.objects.filter(owner_id=owner_id, discord_id__in=author_ids)
+        }
+        return cls(owner_id, channels, authors)
+
+    def resolve(self, channel_id: str, author_id: str) -> tuple[Channel, Webhook]:
+        try:
+            channel = self.channels[channel_id]
+        except KeyError as exception:
+            raise BadRequestError("Wrong Discord channel ID") from exception
+        try:
+            author = self.authors[author_id]
+        except KeyError as exception:
+            raise BadRequestError("Wrong Discord author ID") from exception
+        return channel, author
 
 
 @dataclass(frozen=True)
@@ -200,24 +255,30 @@ def _change_trash_state_locked(owner_id, locked, restore):
     return [FileCommandResult(str(file_id), version) for file_id, version in refreshed]
 
 
-def _attachment_identity(owner_id: int, data: dict) -> dict:
+def _attachment_identity(owner_id: int, data: dict, resolver: AttachmentResolver | None = None) -> dict:
     """Validate a Discord attachment and resolve its channel and author for this owner."""
     channel_id = validate_key(data, "channel_id", str, checks=[IsSnowflake])
     message_id = validate_key(data, "message_id", str, checks=[IsSnowflake])
     attachment_id = validate_key(data, "attachment_id", str, checks=[IsSnowflake])
     author_id = validate_key(data, "message_author_id", str, checks=[IsSnowflake])
-    author = get_discord_author(owner_id, author_id)
+    if resolver is None:
+        channel = get_discord_channel(owner_id, channel_id)
+        author = get_discord_author(owner_id, author_id)
+    else:
+        if resolver.owner_id != owner_id:
+            raise ValueError("Attachment resolver owner does not match the file owner")
+        channel, author = resolver.resolve(channel_id, author_id)
 
     return {
-        "channel": get_discord_channel(owner_id, channel_id),
+        "channel": channel,
         "message_id": message_id,
         "attachment_id": attachment_id,
         "author": author,
     }
 
 
-def _create_fragment(file_obj: File, data: dict) -> Fragment:
-    values = _attachment_identity(file_obj.owner_id, data)
+def _fragment_values(file_obj: File, data: dict, resolver: AttachmentResolver | None = None) -> dict:
+    values = _attachment_identity(file_obj.owner_id, data, resolver)
     values.update({
         "file": file_obj,
         "sequence": validate_key(data, "fragment_sequence", int, checks=[IsPositive]),
@@ -229,16 +290,20 @@ def _create_fragment(file_obj: File, data: dict) -> Fragment:
         "crc": validate_key(data, "crc", int, checks=[MaxLength(10), NotNegative]),
     })
 
-    result = Fragment.objects.create(**values)
+    return values
+
+
+def _create_fragment(file_obj: File, data: dict) -> Fragment:
+    result = Fragment.objects.create(**_fragment_values(file_obj, data))
     adjust_relation_count(file_obj, "fragment_count", 1)
     return result
 
 
-def _create_subtitle(file_obj: File, data: dict, upload_generated: bool) -> Subtitle:
+def _subtitle_values(file_obj: File, data: dict, resolver: AttachmentResolver | None = None) -> dict:
     if file_obj.type != "Video":
         raise BadRequestError(f"Subtitles are not allowed for file type: {file_obj.type}")
 
-    values = _attachment_identity(file_obj.owner_id, data)
+    values = _attachment_identity(file_obj.owner_id, data, resolver)
     key, iv = validate_encryption_fields(
         file_obj.encryption_method,
         validate_key(data, "key", str, default=None),
@@ -252,7 +317,11 @@ def _create_subtitle(file_obj: File, data: dict, upload_generated: bool) -> Subt
         "key": key,
         "iv": iv,
     })
-    result = Subtitle.objects.create(**values, upload_generated=upload_generated)
+    return values
+
+
+def _create_subtitle(file_obj: File, data: dict, upload_generated: bool) -> Subtitle:
+    result = Subtitle.objects.create(**_subtitle_values(file_obj, data), upload_generated=upload_generated)
     adjust_relation_count(file_obj, "subs_count", 1)
     return result
 
@@ -299,17 +368,16 @@ def _create_video_metadata(file_obj: File, metadata: dict) -> VideoMetadata:
         brands=validate_key(metadata, "brands", str, checks=[NotEmpty, MaxLength(100)]),
         mime=validate_key(metadata, "mime", str, checks=[NotEmpty, MaxLength(100)]),
     )
-    set_relation_state(file_obj, has_video_metadata=True)
     _create_tracks(metadata, "video_tracks", VideoTrack, result)
     _create_tracks(metadata, "audio_tracks", AudioTrack, result)
     _create_tracks(metadata, "subtitle_tracks", SubtitleTrack, result)
     return result
 
 
-def _create_raw_metadata(file_obj: File, metadata: dict) -> RawMetadata:
+def _create_raw_metadata_row(file_obj: File, metadata: dict) -> RawMetadata:
     if file_obj.type != "Raw image":
         raise BadRequestError(f"Raw metadata is not allowed for file type: {file_obj.type}")
-    result = RawMetadata.objects.create(
+    return RawMetadata.objects.create(
         file=file_obj,
         camera=validate_key(metadata, "camera", str, checks=[NotEmpty, MaxLength(50)]),
         camera_owner=validate_key(metadata, "camera_owner", str, default="", checks=[MaxLength(50)]),
@@ -318,6 +386,10 @@ def _create_raw_metadata(file_obj: File, metadata: dict) -> RawMetadata:
         aperture=validate_key(metadata, "aperture", str, checks=[NotEmpty, MaxLength(50)]),
         focal_length=validate_key(metadata, "focal_length", str, checks=[NotEmpty, MaxLength(50)]),
     )
+
+
+def _create_raw_metadata(file_obj: File, metadata: dict) -> RawMetadata:
+    result = _create_raw_metadata_row(file_obj, metadata)
     set_relation_state(file_obj, has_raw_metadata=True)
     return result
 
@@ -330,7 +402,6 @@ def _create_photo_metadata(file_obj: File, metadata: dict) -> PhotoMetadata:
         height=validate_key(metadata, "height", int, checks=[IsPositive]),
         width=validate_key(metadata, "width", int, checks=[IsPositive]),
     )
-    set_relation_state(file_obj, has_photo_metadata=True)
     return result
 
 
@@ -395,7 +466,8 @@ class FileService:
     def create(principal: UserPrincipal, parent_id: str, name: str, size: int, frontend_id: str, encryption_method: int, crc: int,
                fragments: list[dict], key_b64: str | None = None, iv_b64: str | None = None, created_at=None, thumbnail: dict | None = None,
                video_metadata: dict | None = None, raw_metadata: dict | None = None, photo_metadata: dict | None = None,
-               subtitles: list[dict] | None = None, credentials: CredentialSet | None = None) -> FileCreateResult:
+               subtitles: list[dict] | None = None, credentials: CredentialSet | None = None,
+               attachment_resolver: AttachmentResolver | None = None) -> FileCreateResult:
         """Create the file and its metadata in one transaction, updating ancestor totals.
 
         An existing frontend ID owned by the caller returns its file without creating another.
@@ -450,18 +522,47 @@ class FileService:
                 File.objects.filter(id=file_obj.id).update(created_at=created_at)
                 file_obj.created_at = created_at
 
-            for fragment in fragments:
-                _create_fragment(file_obj, fragment)
+            fragment_objects = [
+                Fragment(**_fragment_values(file_obj, fragment, attachment_resolver))
+                for fragment in fragments
+            ]
+            Fragment.objects.bulk_create(fragment_objects)
+
+            thumbnail_obj = None
             if thumbnail is not None:
-                thumbnail_service.add_to_new_file(file_obj, thumbnail)
+                thumbnail_obj = thumbnail_service.prepare_for_new_file(file_obj, thumbnail, attachment_resolver)
+                thumbnail_obj.save(force_insert=True)
+
+            video_metadata_obj = None
             if video_metadata is not None:
-                _create_video_metadata(file_obj, video_metadata)
+                video_metadata_obj = _create_video_metadata(file_obj, video_metadata)
+
+            raw_metadata_obj = None
             if raw_metadata is not None:
-                _create_raw_metadata(file_obj, raw_metadata)
+                raw_metadata_obj = _create_raw_metadata_row(file_obj, raw_metadata)
+
+            photo_metadata_obj = None
             if photo_metadata is not None:
-                _create_photo_metadata(file_obj, photo_metadata)
-            for subtitle in subtitles or ():
-                _create_subtitle(file_obj, subtitle, upload_generated=True)
+                photo_metadata_obj = _create_photo_metadata(file_obj, photo_metadata)
+
+            subtitle_objects = [
+                Subtitle(
+                    **_subtitle_values(file_obj, subtitle, attachment_resolver),
+                    upload_generated=True,
+                )
+                for subtitle in subtitles or ()
+            ]
+            Subtitle.objects.bulk_create(subtitle_objects)
+
+            set_relation_state(
+                file_obj,
+                fragment_count=len(fragment_objects),
+                subs_count=len(subtitle_objects),
+                thumbnail_cache_id=str(thumbnail_obj.id) if thumbnail_obj is not None else None,
+                has_video_metadata=video_metadata_obj is not None,
+                has_raw_metadata=raw_metadata_obj is not None,
+                has_photo_metadata=photo_metadata_obj is not None,
+            )
 
             chain = locked.hierarchy.chain(str(parent.id))
             deltas: dict[str, dict[str, int]] = {}
@@ -482,7 +583,12 @@ class FileService:
             return FileCreateResult(str(file_obj.id), file_obj.resource_version, True)
 
     @staticmethod
-    def _create_single_file(principal: UserPrincipal, data: dict, credentials: CredentialSet | None) -> File | None:
+    def _create_single_file(
+            principal: UserPrincipal,
+            data: dict,
+            credentials: CredentialSet | None,
+            attachment_resolver: AttachmentResolver,
+    ) -> File | None:
         name = validate_key(data, "name", str, checks=[IsValidItemName], converter=chop_long_file_name)
         parent_id = validate_key(data, "parent_id", str, checks=[NotEmpty])
         size = validate_key(data, "size", int, checks=[NotNegative])
@@ -512,6 +618,7 @@ class FileService:
             photo_metadata=validate_key(data, "photoMetadata", dict, default=None),
             subtitles=validate_key(data, "subtitles", list, default=[]),
             credentials=credentials,
+            attachment_resolver=attachment_resolver,
         )
         if not result.created:
             return None
@@ -520,13 +627,14 @@ class FileService:
     @staticmethod
     def create_files(principal: UserPrincipal, files_data: list[dict], credentials: CredentialSet | None = None) -> list[File]:
         """Create files individually; an already used frontend ID is omitted from the result."""
+        validate_ids_as_list(files_data, max_length=20)
         user = User.objects.get(id=principal.user_id)
         check_if_bots_exists(user)
-        validate_ids_as_list(files_data, max_length=20)
+        attachment_resolver = AttachmentResolver.from_files(principal.user_id, files_data)
 
         files = []
         for data in files_data:
-            file_obj = FileService._create_single_file(principal, data, credentials)
+            file_obj = FileService._create_single_file(principal, data, credentials, attachment_resolver)
             if file_obj is not None:
                 files.append(file_obj)
 

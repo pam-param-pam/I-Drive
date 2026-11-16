@@ -83,6 +83,7 @@ services:
       - IDRIVE_CONFIG_FILE=/config/config.overrides.json
 
       - IS_DEV_ENV=${IS_DEV_ENV:?IS_DEV_ENV IS REQUIRED}
+      - SILK_ENABLED=${SILK_ENABLED:-False}
       - BEHIND_NGINX=True
       - DEPLOYMENT_HOST=${DEPLOYMENT_HOST:?DEPLOYMENT_HOST IS REQUIRED}
 
