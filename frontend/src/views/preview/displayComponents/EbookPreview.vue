@@ -1,7 +1,7 @@
 <template>
    <div class="epub-preview" :class="{ dark: isDark }" @keydown.esc.stop.prevent="tocOpen = false">
       <VueReader v-if="book" :key="file.id" :url="book" :location="savedLocation" :showToc="false"
-         :tocChanged="onTocChanged" :getRendition="onRendition">
+         :tocChanged="onTocChanged" :getRendition="onRendition" @update:location="onRelocated">
       </VueReader>
       <template v-if="book">
          <button class="epub-menu-toggle" type="button" aria-label="Table of contents"
@@ -10,7 +10,7 @@
          </button>
          <div v-if="tocOpen" class="epub-menu-backdrop" @click="tocOpen = false"></div>
          <nav v-if="tocOpen" id="epub-contents" class="epub-menu" aria-label="Table of contents">
-            <div class="epub-menu-title">Contents <span>· {{ locationsReady && pageNumber ? `Page ${pageNumber} of ${pageCount}` : 'Loading page...' }}</span></div>
+            <div class="epub-menu-title">Contents <span>· {{ pageNumber && pageCount ? `Page ${pageNumber} of ${pageCount}` : 'Loading page...' }}</span></div>
             <div class="epub-chapters">
                <button v-for="entry in tocEntries" :key="entry.href" type="button"
                   class="epub-chapter" :class="{ active: entry.href === activeChapterHref }"
@@ -21,13 +21,13 @@
                </button>
             </div>
          </nav>
-         <div class="epub-page-number">{{ locationsReady && pageNumber ? `Page ${pageNumber} of ${pageCount}` : 'Loading page...' }}</div>
+         <div class="epub-page-number">{{ pageNumber && pageCount ? `Page ${pageNumber} of ${pageCount}` : 'Loading page...' }}</div>
       </template>
    </div>
 </template>
 
 <script>
-import { VueReader } from "vue-reader"
+import { VueReader } from "vue-book-reader"
 import { getFileRawData } from "@/api/files.js"
 import { mapState } from "pinia"
 import { useMainStore } from "@/stores/mainStore.js"
@@ -39,13 +39,16 @@ export default {
    emits: ["error"],
    data() {
       return { book: null, requestController: null, rendition: null, toc: [], tocOpen: false,
-         currentChapterHref: null, currentCfi: null, savedLocation: null,
-         pageNumber: null, pageCount: null, locationsReady: false }
+         currentChapterHref: null, savedLocation: undefined, pageNumber: null, pageCount: null }
    },
    computed: {
       ...mapState(useMainStore, ["settings"]),
       isDark() {
          return this.settings?.theme === "dark"
+      },
+      positionKey() {
+         const prefix = this.file?.name?.toLowerCase().endsWith(".epub") ? "epub" : "book"
+         return `idrive:${prefix}:position:${this.file.id}`
       },
       tocEntries() {
          const entries = []
@@ -77,23 +80,20 @@ export default {
          immediate: true,
          async handler(src) {
             this.requestController?.abort()
-            this.rendition?.off("relocated", this.onRelocated)
             this.book = null
             this.rendition = null
             this.toc = []
             this.tocOpen = false
             this.currentChapterHref = null
-            this.currentCfi = null
-            this.savedLocation = null
+            this.savedLocation = undefined
             this.pageNumber = null
             this.pageCount = null
-            this.locationsReady = false
             if (!src) return
 
             try {
-               this.savedLocation = localStorage.getItem(`idrive:epub:position:${this.file.id}`)
+               this.savedLocation = localStorage.getItem(this.positionKey) ?? undefined
             } catch (error) {
-               console.warn("Could not restore EPUB reading position", error)
+               console.warn("Could not restore ebook reading position", error)
             }
 
             const controller = new AbortController()
@@ -103,7 +103,7 @@ export default {
                   responseType: "arraybuffer",
                   signal: controller.signal
                })
-               if (!controller.signal.aborted) this.book = data
+               if (!controller.signal.aborted) this.book = markRaw(new File([data], this.file.name))
             } catch (error) {
                if (!controller.signal.aborted) this.$emit("error", error)
             }
@@ -112,60 +112,38 @@ export default {
    },
    methods: {
       onRelocated(location) {
-         this.currentChapterHref = location?.start?.href ?? null
-         this.currentCfi = location?.start?.cfi ?? null
-         if (this.currentCfi) {
+         this.currentChapterHref = location?.tocItem?.href ?? null
+         if (location?.cfi) {
             try {
-               localStorage.setItem(`idrive:epub:position:${this.file.id}`, this.currentCfi)
+               localStorage.setItem(this.positionKey, location.cfi)
             } catch (error) {
-               console.warn("Could not save EPUB reading position", error)
+               console.warn("Could not save ebook reading position", error)
             }
          }
-         if (!this.locationsReady) {
-            this.pageNumber = location?.start?.displayed?.page ?? null
-         }
-         this.updatePageNumber()
-      },
-      updatePageNumber() {
-         if (!this.locationsReady || !this.currentCfi || !this.rendition) return
-         const locations = this.rendition.book.locations
-         const index = locations.locationFromCfi(this.currentCfi)
-         if (index < 0) return
-         this.pageNumber = index + 1
-         this.pageCount = locations.total + 1
+         const progress = location?.location
+         this.pageNumber = progress?.total ? Math.min(progress.current + 1, progress.total) : null
+         this.pageCount = progress?.total || null
       },
       onTocChanged(toc) {
          this.toc = toc
       },
       openChapter(href) {
          this.tocOpen = false
-         this.rendition?.display(href)
+         this.rendition?.goTo(href)
       },
       onRendition(rendition) {
          this.rendition = markRaw(rendition)
-         rendition.on("relocated", this.onRelocated)
-         rendition.book.ready.then(() => rendition.book.locations.generate(1600)).then(() => {
-            if (this.rendition !== rendition) return
-            this.locationsReady = true
-            this.updatePageNumber()
-         }).catch(error => console.error("Could not calculate EPUB page count", error))
-         rendition.themes.register("idrive-dark", {
-            "html, body": { "background-color": "#20292f !important", "color": "#f0f0f0 !important" },
-            "body *": { "color": "#f0f0f0 !important" }
-         })
-         rendition.themes.register("idrive-light", {
-            "html, body": { "background-color": "#ffffff !important", "color": "#20292f !important" },
-            "body *": { "color": "#20292f !important" }
-         })
+         rendition.renderer?.setAttribute("max-inline-size", "900px")
          this.applyBookTheme()
       },
       applyBookTheme() {
-         this.rendition?.themes.select(this.isDark ? "idrive-dark" : "idrive-light")
+         const color = this.isDark ? "#f0f0f0" : "#20292f"
+         const background = this.isDark ? "#20292f" : "#ffffff"
+         this.rendition?.renderer?.setStyles(`html, body { background-color: ${background} !important; color: ${color} !important; } body * { color: ${color} !important; }`)
       }
    },
    beforeUnmount() {
       this.requestController?.abort()
-      this.rendition?.off("relocated", this.onRelocated)
    }
 }
 </script>
@@ -187,6 +165,10 @@ export default {
 .epub-preview :deep(.readerArea) {
    background: inherit;
    color: inherit;
+}
+
+.epub-preview :deep(.reader) {
+   inset: 50px clamp(28px, 2vw, 36px) 20px;
 }
 
 .epub-preview :deep(.titleArea) {

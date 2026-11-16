@@ -67,7 +67,7 @@ FILE_TYPES = {
         ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods", ".ppt", ".pptx", ".odp", ".pdf",
     ),
     "Ebook": (
-        ".epub", ".mobi", ".azw", ".fb2",
+        ".epub", ".mobi", ".azw", ".azw3", ".fb2",
     ),
     "System": (
         ".dll", ".sys", ".ini", ".log", ".cfg", ".sqlite", ".sqlite3",

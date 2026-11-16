@@ -171,3 +171,6 @@ urlpatterns = [
 
     # 80 endpoints
 ]
+
+if settings.IS_DEV_ENV:
+    urlpatterns.append(django_path('silk/', include('silk.urls', namespace='silk')))

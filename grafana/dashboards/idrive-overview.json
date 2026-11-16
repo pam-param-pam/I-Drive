@@ -856,7 +856,7 @@
       "description": "Each actual sleep caused by unavailable credentials.",
       "gridPos": {
         "h": 8,
-        "w": 12,
+        "w": 24,
         "x": 0,
         "y": 81
       },
@@ -875,45 +875,6 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "min": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "displayMode": "table",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
-      "id": 220,
-      "title": "Discord requests in flight",
-      "type": "timeseries",
-      "description": "Current concurrent HTTP attempts by credential type.",
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 81
-      },
-      "targets": [
-        {
-          "expr": "sum by (credential_type) (idrive_discord_requests_in_flight)",
-          "legendFormat": "{{credential_type}}",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
           "min": 0
         },
         "overrides": []

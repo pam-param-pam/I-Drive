@@ -119,8 +119,8 @@
               @previewEvent="onPreviewEvent"
               @error="onPreviewError"
             />
-            <EpubPreview
-               v-else-if="previewerType === 'epub'"
+            <EbookPreview
+               v-else-if="previewerType === 'ebook'"
                :src="fileSrcUrl"
                :file="file"
                @error="onPreviewError"
@@ -154,7 +154,7 @@
 
       <button
          :aria-label="$t('buttons.previous')"
-         :class="{ hidden: previewerType === 'epub' || !hasPrevious || !showNav }"
+         :class="{ hidden: previewerType === 'ebook' || !hasPrevious || !showNav }"
          :title="$t('buttons.previous')"
          @click="prev"
          @mouseleave="hoverNav = false"
@@ -164,7 +164,7 @@
       </button>
       <button
          :aria-label="$t('buttons.next')"
-         :class="{ hidden: previewerType === 'epub' || !hasNext || !showNav }"
+         :class="{ hidden: previewerType === 'ebook' || !hasNext || !showNav }"
          :title="$t('buttons.next')"
          @click="next"
          @mouseleave="hoverNav = false"
@@ -212,8 +212,8 @@ export default {
       OfficePreview: defineAsyncComponent(() =>
          import("@/views/preview/displayComponents/OfficePreview.vue")
       ),
-      EpubPreview: defineAsyncComponent(() =>
-         import("@/views/preview/displayComponents/EpubPreview.vue")
+      EbookPreview: defineAsyncComponent(() =>
+         import("@/views/preview/displayComponents/EbookPreview.vue")
       ),
    },
 
@@ -288,7 +288,7 @@ export default {
 
          if ((this.file.name?.endsWith(".docx")) && this.notEmpty) return "office"
 
-         if (this.file.type === "Ebook" && this.file.name?.toLowerCase().endsWith(".epub") && this.notEmpty) return "epub"
+         if (this.file.type === "Ebook" && /\.(epub|mobi|azw3?|fb2)$/i.test(this.file.name ?? "") && this.notEmpty) return "ebook"
 
          if ((this.file.type === "Code" || this.file.type === "Text" || this.file.type === "Database") && this.sizeAllowedForEditor) return "editor"
 
@@ -335,7 +335,7 @@ export default {
          return this.files.length > 1 && this.currentIndex > 0
       },
       disableSwipe() {
-         return this.previewerType === "image" || this.previewerType === "editor" || this.previewerType === "epub"
+         return this.previewerType === "image" || this.previewerType === "editor" || this.previewerType === "ebook"
       }
    },
 
@@ -521,7 +521,7 @@ export default {
       key(event) {
          if (this.currentPrompt !== null) return
 
-         if (this.previewerType === "epub" && (event.which === 37 || event.which === 39)) return
+         if (this.previewerType === "ebook" && (event.which === 37 || event.which === 39)) return
 
          if (event.which === 39) {
             // right arrow

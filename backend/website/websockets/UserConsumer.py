@@ -8,6 +8,7 @@ from website.websockets.BaseConsumer import RateLimitedWebsocketConsumer
 
 
 class UserConsumer(RateLimitedWebsocketConsumer):
+    max_connections_per_client = 20
     message_limit = 10
     message_window = 30
 
