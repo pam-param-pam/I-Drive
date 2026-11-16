@@ -856,7 +856,7 @@
       "description": "Each actual sleep caused by unavailable credentials.",
       "gridPos": {
         "h": 8,
-        "w": 24,
+        "w": 12,
         "x": 0,
         "y": 81
       },
@@ -900,9 +900,9 @@
       "description": "Number of completed credential-unavailable waits per second, grouped by credential type.",
       "gridPos": {
         "h": 8,
-        "w": 24,
-        "x": 0,
-        "y": 89
+        "w": 12,
+        "x": 12,
+        "y": 81
       },
       "targets": [
         {

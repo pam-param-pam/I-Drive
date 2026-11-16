@@ -386,7 +386,13 @@ def get_folder_file_stats(request, folder_id):
 @permission_classes([IsAuthenticated])
 def get_folder_hash(request, folder_id):
     principal, credentials = _inputs(request)
-    folder_obj = permissions.authorize(ResourceAction.READ, principal, folder_id, credentials, resource_type=ResourceType.FOLDER).items[0].resource
+    folder_obj = permissions.authorize(
+        ResourceAction.READ_FOLDER_HASH,
+        principal,
+        folder_id,
+        credentials,
+        resource_type=ResourceType.FOLDER,
+    ).items[0].resource
     if folder_obj.subtree_hash is None or folder_obj.hash_input_generation != folder_obj.hash_computed_generation:
         return JsonResponse({"status": "pending"}, status=202)
     return JsonResponse({"hash": folder_obj.subtree_hash})

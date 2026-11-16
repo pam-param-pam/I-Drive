@@ -10,6 +10,7 @@ from .principals import SharePrincipal, SignedResourcePrincipal, UserPrincipal
 
 class ResourceAction(StrEnum):
     READ = "read"
+    READ_FOLDER_HASH = "read_folder_hash"
     READ_CHILDREN = "read_children"
     READ_ITEM_METADATA = "read_item_metadata"
     READ_FILTER = "read_filter"
@@ -183,6 +184,12 @@ POLICIES = MappingProxyType({
         capabilities=("read",),
         credential_check=checks.lock_challenge,
         selection_checks=(checks.same_parent_if_selected,),
+    ),
+    ResourceAction.READ_FOLDER_HASH: Policy(
+        loader=load.user_resources_loader,
+        items=VISIBLE_RULES,
+        capabilities=("read",),
+        resource_types={"folder"},
     ),
     ResourceAction.READ_ITEM_METADATA: Policy(
         loader=load.user_resources_loader,
