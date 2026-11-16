@@ -4,8 +4,22 @@ import { forceLogout } from "@/utils/auth.js"
 import router from "@/router/index.js"
 import { useToast } from "vue-toastification"
 import { WebsocketEvent } from "@/utils/constants.js"
+import throttle from "lodash.throttle"
 
 const toast = useToast()
+
+const USAGE_CHANGING_EVENTS = new Set([
+   WebsocketEvent.ITEM_CREATE,
+   WebsocketEvent.ITEM_DELETE,
+   WebsocketEvent.ITEM_MOVE_OUT,
+   WebsocketEvent.ITEM_MOVE_IN,
+   WebsocketEvent.ITEM_MOVE_TO_TRASH,
+   WebsocketEvent.ITEM_RESTORE_FROM_TRASH
+])
+
+const requestUsageRefresh = throttle((store) => {
+   store.requestUsageRefresh()
+}, 5000)
 
 
 async function deriveKey(variableKey) {
@@ -89,11 +103,24 @@ export async function onEvent(data) {
    let currentRoute = router.currentRoute.value.name
 
    if (jsonObject.is_encrypted) {
-      let password = store.getFolderPassword(jsonObject.lockFrom)
-      event = await decryptMessage(password, event)
+      let eventKey = store.getFolderEventKey(jsonObject.lockFrom)
+      if (!eventKey) return
+      try {
+         event = await decryptMessage(eventKey, event)
+      } catch {
+         // A rotated event key invalidates the cached password and key.
+         store.updateFolderPassword({ folderId: jsonObject.lockFrom, password: null })
+         return
+      }
    }
 
    let op_code = event.op_code
+
+   // The sidebar owns the authoritative folder usage. Signal it before any
+   // event-specific early return so every file lifecycle event refreshes it.
+   if (USAGE_CHANGING_EVENTS.has(op_code)) {
+      requestUsageRefresh(store)
+   }
 
    if (op_code === WebsocketEvent.WEBSOCKET_ERROR) {
       let error_code = event.data[0].error_code

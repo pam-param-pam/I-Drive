@@ -105,12 +105,14 @@ def change_folder_password_view(request, folder_id):
     principal, credentials = _inputs(request)
     new_password = extract_key(request.data, "new_password")
     if new_password:
-        FolderService.apply_lock(principal, folder_id, new_password, credentials)
+        result = FolderService.apply_lock(principal, folder_id, new_password, credentials)
         message = "Folder is being locked..."
     else:
-        FolderService.remove_lock(principal, folder_id, credentials)
+        result = FolderService.remove_lock(principal, folder_id, credentials)
         message = "Folder is being unlocked..."
-    return JsonResponse(build_response(principal.request_id, message))
+    response = JsonResponse({**build_response(principal.request_id, message), "eventKey": result.event_key})
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @api_view(["POST"])
@@ -120,9 +122,11 @@ def reset_folder_password_view(request, folder_id):
     principal, credentials = _inputs(request)
     new_password = extract_key(request.data, "folderPassword")
     account_password = extract_key(request.data, "accountPassword")
-    FolderService.reset_lock(principal, folder_id, account_password, new_password, credentials)
+    result = FolderService.reset_lock(principal, folder_id, account_password, new_password, credentials)
     message = "Folder password is being changed..." if new_password else "Folder is being unlocked..."
-    return JsonResponse(build_response(principal.request_id, message))
+    response = JsonResponse({**build_response(principal.request_id, message), "eventKey": result.event_key})
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @api_view(["PUT"])

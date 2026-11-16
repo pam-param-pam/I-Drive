@@ -8,9 +8,11 @@ from django.db import transaction
 
 from ..constants import EventCode
 from ..core.Serializers import FolderSerializer, FileSerializer
+from ..core.crypto.utils import encrypt_message
 from website.queries.display import load_file_displays, load_folder_displays
+from website.queries.resource_loader import ResourceLoader
 from website.core.http.context import RequestContext
-from ..models import File, Folder
+from ..models import File, Folder, FolderLockScope
 
 
 logger = logging.getLogger(__name__)
@@ -72,6 +74,21 @@ def _send_event(context: RequestContext, folder_context: Optional[Folder], op_co
         event_body = {'op_code': op_code.value}
         if payload:
             event_body['data'] = payload
+
+        if folder_context:
+            lock_context = ResourceLoader().resolve_folder(folder_context.id, folder_context.owner_id)
+            if lock_context.is_locked:
+                event_key = FolderLockScope.objects.values_list("event_key", flat=True).get(
+                    folder_id=lock_context.effective_lock_scope_id,
+                    owner_id=folder_context.owner_id,
+                )
+                ws_payload['is_encrypted'] = True
+                ws_payload['lockFrom'] = lock_context.effective_lock_scope_id
+                event_body = encrypt_message(
+                    event_key,
+                    event_body,
+                )
+
         ws_payload['event'] = event_body
 
         send_channels_message(

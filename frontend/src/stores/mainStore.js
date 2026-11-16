@@ -26,6 +26,7 @@ export const useMainStore = defineStore("main", {
       prompts: [],
       disabledCreation: false,
       folderPasswords: {},
+      folderEventKeys: {},
       locateItem: null,
       lastFile: null,
       lastFolder: null,
@@ -35,6 +36,7 @@ export const useMainStore = defineStore("main", {
       currentFolder: null,
       items: [],
       usage: { used: 0, total: 0 },
+      usageRefreshVersion: 0,
       popupPreview: {},
       itemsLoading: false,
       itemsError: null,
@@ -66,6 +68,11 @@ export const useMainStore = defineStore("main", {
       getFolderPassword(state) {
          return function(folderId) {
             return state.folderPasswords[folderId] || null
+         }
+      },
+      getFolderEventKey(state) {
+         return function(folderId) {
+            return state.folderEventKeys[folderId] || null
          }
       },
       selectedCount() {
@@ -133,6 +140,9 @@ export const useMainStore = defineStore("main", {
       setUsage(value) {
          this.usage = value
       },
+      requestUsageRefresh() {
+         this.usageRefreshVersion += 1
+      },
       setSearchItems(items) {
          if (!items) items = []
          this.searchItems = items
@@ -162,11 +172,13 @@ export const useMainStore = defineStore("main", {
       setCurrentFolder(value) {
          this.currentFolder = value
       },
-      setFolderPassword(payload) {
-         this.folderPasswords[payload.folderId] = payload.password
+      setFolderPassword({ folderId, password, eventKey = null }) {
+         this.folderPasswords[folderId] = password
+         this.folderEventKeys[folderId] = eventKey
       },
       resetFolderPassword() {
          this.folderPasswords = {}
+         this.folderEventKeys = {}
       },
       setSearchFilters(payload) {
          this.searchFilters = payload
@@ -179,6 +191,7 @@ export const useMainStore = defineStore("main", {
       },
       updateFolderPassword(payload) {
          this.folderPasswords[payload.folderId] = payload.password
+         if (!payload.password) delete this.folderEventKeys[payload.folderId]
       },
       setDisabledCreation(value) {
          this.disabledCreation = value

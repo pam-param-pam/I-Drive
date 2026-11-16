@@ -49,7 +49,7 @@ export async function fetchAdditionalInfo(itemId) {
 }
 
 
-export async function isPasswordCorrect(itemId, password) {
+export async function fetchFolderLockAccess(itemId, password) {
    let url = `/items/${itemId}/password`
    try {
       let response = await backendInstance.get(url, {
@@ -57,8 +57,8 @@ export async function isPasswordCorrect(itemId, password) {
             "X-resource-Password": password
          }
       })
-      return response.status === 204
-   } catch (e) {
-      return false
+      return response.data
+   } catch {
+      return null
    }
 }

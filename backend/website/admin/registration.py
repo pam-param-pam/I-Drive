@@ -45,7 +45,6 @@ admin.site.register(RawExtractionClaim, IDriveModelAdmin)
 class FolderLockScopeAdmin(IDriveModelAdmin):
     list_display = ("folder", "owner", "created_at", "updated_at")
     list_select_related = ("folder", "owner")
-    exclude = ("password",)
 
 
 @admin.register(FolderHashWork)

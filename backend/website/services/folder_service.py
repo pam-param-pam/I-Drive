@@ -1,4 +1,4 @@
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import uuid
 from django.contrib.auth.models import User
 from django.db import transaction
@@ -13,6 +13,7 @@ from website.core.errors import BadRequestError, ConcurrentModificationError, Re
 from website.core.helpers import validate_value
 from website.core.validators.GeneralChecks import IsValidItemName, NotEmpty
 from website.models import Folder, FolderLockScope
+from website.models.namespace_models import generate_folder_event_key
 from website.models.mixin_models import ItemState
 from website.auth.permissions import CredentialSet, ResourceAction, ResourceType, UserPrincipal
 from website.services import namespace_lock_service
@@ -29,6 +30,7 @@ class FolderCommandResult:
     folder_id: str
     resource_version: int
     operation_id: str | None = None
+    event_key: str | None = field(default=None, repr=False)
 
 
 class FolderService:
@@ -229,9 +231,10 @@ class FolderService:
             permissions.authorize(ResourceAction.MANAGE_LOCK, principal, folder_id, credentials,
                                   resource_type=ResourceType.FOLDER, locked_hierarchy=hierarchy,
                                   )
+            event_key = generate_folder_event_key()
             FolderLockScope.objects.update_or_create(
                 folder_id=folder.id,
-                defaults={"owner_id": owner_id, "password": password},
+                defaults={"owner_id": owner_id, "password": password, "event_key": event_key},
             )
             bump_folder_resources([folder.id])
             bump_folder_listings([folder.parent_id])
@@ -240,7 +243,7 @@ class FolderService:
                        EventCode.FOLDER_LOCK_STATUS_CHANGE,
                        {"parent_id": str(folder.parent_id), "id": str(folder.id), "isLocked": True,
                         "lockFrom": str(folder.id)})
-            return FolderCommandResult(str(folder.id), folder.resource_version)
+            return FolderCommandResult(str(folder.id), folder.resource_version, event_key=event_key)
 
     @staticmethod
     def remove_lock(principal: UserPrincipal, folder_id: str, credentials: CredentialSet | None = None) -> FolderCommandResult:
@@ -281,11 +284,13 @@ class FolderService:
                 raise BadRequestError("Folder has no explicit lock policy")
 
             FolderLockScope.objects.filter(folder_id=folder.id, owner_id=owner_id).delete()
+            event_key = generate_folder_event_key() if replacement_password else None
             if replacement_password:
                 FolderLockScope.objects.create(
                     folder_id=folder.id,
                     owner_id=owner_id,
                     password=replacement_password,
+                    event_key=event_key,
                 )
             bump_folder_resources([folder.id])
             bump_folder_listings([folder.parent_id])
@@ -300,7 +305,7 @@ class FolderService:
                        EventCode.FOLDER_LOCK_STATUS_CHANGE,
                        {"parent_id": str(folder.parent_id), "id": str(folder.id),
                         "isLocked": effective_lock_id is not None, "lockFrom": effective_lock_id})
-            return FolderCommandResult(str(folder.id), folder.resource_version)
+            return FolderCommandResult(str(folder.id), folder.resource_version, event_key=event_key)
 
     @staticmethod
     def request_deletion(principal: UserPrincipal, folder_id: str, credentials: CredentialSet | None = None, job=None) -> FolderCommandResult:

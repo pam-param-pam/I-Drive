@@ -6,11 +6,13 @@ import json
 import time
 
 from django.http import JsonResponse, HttpResponse, HttpResponseNotModified
+from django.db import transaction
 from django.views.decorators.vary import vary_on_headers
 from rest_framework.decorators import permission_classes, throttle_classes, api_view
 from rest_framework.permissions import IsAuthenticated
 
 from website.auth.permissions import PrincipalFactory, ResourceAction, ResourceType, extract_resource_credentials
+from website.auth.permissions.checks import password_matches
 from website.auth.throttle import defaultAuthUserThrottle, SearchThrottle, FolderPasswordThrottle, MediaThrottle, SyncerThrottle
 from website.constants import SIGNED_URL_EXPIRY_SECONDS, API_BASE_URL
 from website.core.Serializers import FileSerializer, VideoTrackSerializer, SubtitleTrackSerializer, AudioTrackSerializer, RawMetadataSerializer, PhotoMetadataSerializer, \
@@ -19,7 +21,7 @@ from website.core.Serializers import FileSerializer, VideoTrackSerializer, Subti
 from website.core.crypto.signer import sign_resource
 from website.core.errors import PermissionPasswordError, ResourceNotFoundError, ResourcePermissionError
 from website.core.helpers import validate_ids_as_list, extract_key
-from website.models import Folder, Subtitle, Moment, VideoTrack, VideoMetadata, SubtitleTrack, AudioTrack, Fragment, FolderHashWork
+from website.models import Folder, FolderLockScope, Subtitle, Moment, VideoTrack, VideoMetadata, SubtitleTrack, AudioTrack, Fragment, FolderHashWork
 from website.models.file_related_models import RawMetadata, PhotoMetadata, Tag, MediaPosition
 from website.queries.builders import build_breadcrumbs, build_file_path, build_download_folder_listing
 from website.queries.selectors import check_if_bots_exists
@@ -231,11 +233,22 @@ def get_trash(request):
 @permission_classes([IsAuthenticated])
 def check_password(request, item_id):
     principal, credentials = _inputs(request)
-    try:
-        permissions.authorize(ResourceAction.VERIFY_LOCK_CREDENTIAL, principal, item_id, credentials)
-    except PermissionPasswordError as exception:
-        raise ResourcePermissionError("Password is incorrect") from exception
-    return HttpResponse(status=204)
+    with transaction.atomic():
+        try:
+            authorized = permissions.authorize(ResourceAction.VERIFY_LOCK_CREDENTIAL, principal, item_id, credentials)
+        except PermissionPasswordError as exception:
+            raise ResourcePermissionError("Password is incorrect") from exception
+        lock_id = authorized.items[0].state.lock_id
+        scope = FolderLockScope.objects.select_for_update().filter(folder_id=lock_id, owner_id=principal.user_id).first()
+
+        # Recheck while holding the lock: a concurrent password rotation must
+        # not let an old password retrieve the newly generated event key.
+        if scope is None or not password_matches(credentials.for_policy(lock_id), scope.password):
+            raise ResourcePermissionError("Password is incorrect")
+        event_key = scope.event_key
+    response = JsonResponse({"lockFrom": lock_id, "eventKey": event_key})
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @api_view(['GET'])

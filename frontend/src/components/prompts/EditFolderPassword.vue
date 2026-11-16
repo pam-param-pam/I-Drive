@@ -76,7 +76,8 @@ export default {
 
       submit: onceAtATime(async function() {
          if (!(this.password === "" && this.oldPassword === "")) {
-            await lockWithPassword(this.folder_id, this.password, this.oldPassword)
+            let response = await lockWithPassword(this.folder_id, this.password, this.oldPassword)
+            this.setFolderPassword({ folderId: this.folder_id, password: this.password, eventKey: response.eventKey })
             this.$toast.success(this.$t("toasts.passwordUpdated"))
             this.closeHover()
          }

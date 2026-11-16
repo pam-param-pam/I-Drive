@@ -183,7 +183,7 @@ export default {
 
    computed: {
       ...mapState(useMainStore, ["items", "usage", "settings", "user", "perms", "currentFolder", "disabledCreation", "isLogged",
-         "currentPrompt", "searchActive", "searchItems", "selected"]),
+         "currentPrompt", "searchActive", "searchItems", "selected", "usageRefreshVersion"]),
 
       selectedFile() {
          if (this.selected.length > 1) return null
@@ -203,6 +203,9 @@ export default {
          await this.fetchUsage()
       },
       async searchItems() {
+         await this.fetchUsage()
+      },
+      async usageRefreshVersion() {
          await this.fetchUsage()
       },
       "user.unreadNotifications"(newVal, oldVal) {
@@ -226,8 +229,9 @@ export default {
       },
       async fetchUsage() {
          if (this.currentFolder && (this.$route.name === "Files" || this.$route.name === "Preview")) {
+            let usage = await getUsage(this.currentFolder.id, this.currentFolder.lockFrom)
+
             if (!this.searchActive) {
-               let usage = await getUsage(this.currentFolder?.id, this.currentFolder?.lockFrom)
                this.setUsage({
                   total: usage.total,
                   used: usage.used
@@ -240,7 +244,7 @@ export default {
 
                this.setUsage({
                   used: searchUsed,
-                  total: this.usage.total
+                  total: usage.total
                })
             }
          }

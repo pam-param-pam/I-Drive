@@ -83,9 +83,9 @@ export default {
       ...mapActions(useMainStore, ["closeHover", "setFolderPassword"]),
 
       submit: onceAtATime(async function() {
-         await resetPassword(this.folderId, this.accountPassword, this.folderPassword)
+         let response = await resetPassword(this.folderId, this.accountPassword, this.folderPassword)
          this.$toast.success(this.$t("toasts.passwordUpdated"))
-         this.setFolderPassword({ folderId: this.folderId, password: this.folderPassword })
+         this.setFolderPassword({ folderId: this.folderId, password: this.folderPassword, eventKey: response.eventKey })
 
          if (this.previousPromptName === "FolderPassword") {
             let confirmFunc = this.currentPrompt.confirm

@@ -1,4 +1,5 @@
 import uuid
+import secrets
 
 from django.contrib.auth.models import User
 from django.db import models
@@ -45,10 +46,15 @@ class NamespaceOperation(models.Model):
         ]
 
 
+def generate_folder_event_key() -> str:
+    return secrets.token_hex(32)
+
+
 class FolderLockScope(models.Model):
     folder = models.OneToOneField("Folder", on_delete=models.CASCADE, primary_key=True, related_name="lock_scope")
     owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name="folder_lock_scopes")
     password = models.TextField()
+    event_key = models.CharField(max_length=64, default=generate_folder_event_key, editable=False)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
 
