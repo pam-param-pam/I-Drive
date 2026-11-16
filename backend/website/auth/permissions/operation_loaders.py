@@ -143,7 +143,7 @@ def share_resources_loader(context, root_facts, item_facts, resources) -> Access
 def children_loader(context, root_facts, item_facts, resources) -> AccessContext:
     request = context.request
     loaded = resources.load_many((ResourceRef(ResourceType.FOLDER, extract_key(request.params, "folder_id")),),
-                                 request.principal.user_id, projected=True, facts=root_facts)
+                                 request.principal.user_id, facts=root_facts, include_ancestor_states=True)
     return replace(context, root=as_items(loaded))
 
 

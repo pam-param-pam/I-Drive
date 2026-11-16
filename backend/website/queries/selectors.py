@@ -18,7 +18,14 @@ def get_discord_channel(user, channel_id: str) -> Channel:
         raise BadRequestError(f"Wrong discord author ID")
 
 
-def check_if_bots_exists(user) -> int:
+def check_if_bots_exists(user) -> bool:
+    if not Bot.objects.filter(owner=user).exists():
+        raise NoBotsError()
+    return True
+
+
+def get_bots_count(user) -> int:
+    """Return the bot count only for callers that use it as a concurrency limit."""
     bots_count = Bot.objects.filter(owner=user).count()
     if bots_count == 0:
         raise NoBotsError()

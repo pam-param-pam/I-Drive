@@ -149,6 +149,7 @@ class AuthorizationResult:
     root: tuple[AuthorizedItem, ...]
     data: dict
     ancestors: dict[str, dict]
+    ancestor_states: dict[str, FolderState]
 
     @classmethod
     def from_context(cls, context: AccessContext) -> "AuthorizationResult":
@@ -164,8 +165,14 @@ class AuthorizationResult:
             for key in item.state.ancestor_ids
             if key in item.loaded.ancestors
         }
+        ancestor_states = {
+            key: item.loaded.states[key]
+            for item in approved_items
+            for key in item.state.ancestor_ids
+            if key in item.loaded.states
+        }
         return cls(tuple(approved(item) for item in context.accepted),
-                   tuple(approved(item) for item in context.root), dict(context.data), ancestors)
+                   tuple(approved(item) for item in context.root), dict(context.data), ancestors, ancestor_states)
 
 
 def as_items(loaded, indices=None):

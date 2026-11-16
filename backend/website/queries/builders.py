@@ -4,8 +4,6 @@ from typing import Dict
 from typing import List, Iterable
 
 from website.queries.display import load_file_display
-from website.queries.resource_loader import ResourceLoader
-
 from rest_framework.exceptions import ValidationError
 
 from website.core.Serializers import ShareFolderSerializer, ShareFileSerializer, WebhookSerializer, BotSerializer, ShareAccessEventSerializer
@@ -13,28 +11,22 @@ from website.core.helpers import normalize_blocked_until
 from website.discord.Discord import discord
 from website.models import Folder, File, Channel, Webhook, Bot, ShareAccessEvent
 from website.queries.hierarchy import get_folder_chain
-from website.auth.permissions import ResourceRef, ResourceType
+from website.auth.permissions import AuthorizationResult
 from website.constants import EncryptionMethod
 from website.queries.listing import visible_children
 
 
-def build_breadcrumbs(folder_obj: Folder) -> List[dict]:
-    breadcrumbs = []
-    folder_obj.refresh_from_db()
-    ancestors = get_folder_chain(str(folder_obj.id))
-    contexts = ResourceLoader().resolve_many(
-        (ResourceRef(ResourceType.FOLDER, ancestor.id) for ancestor in ancestors),
-        folder_obj.owner_id,
-    )
-    lock_from_by_id = {
-        context.resource_id: context.effective_lock_scope_id for context in contexts
-    }
-    for ancestor in ancestors:
-        lock_from = lock_from_by_id[str(ancestor.id)]
-        data = {"name": ancestor.name, "id": ancestor.id, "lockFrom": lock_from}
-        breadcrumbs.append(data)
-
-    return breadcrumbs
+def build_breadcrumbs(authorized: AuthorizationResult) -> List[dict]:
+    """Build root-to-folder breadcrumbs from facts loaded during authorization."""
+    root = authorized.root[0]
+    return [
+        {
+            "name": authorized.ancestors[ancestor_id]["name"],
+            "id": ancestor_id,
+            "lockFrom": authorized.ancestor_states[ancestor_id].lock_id,
+        }
+        for ancestor_id in reversed(root.state.ancestor_ids)
+    ]
 
 
 def build_share_resource_dict(resource_in_share: Folder | File) -> Dict:

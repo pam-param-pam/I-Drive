@@ -23,8 +23,8 @@ def update_router_public_ip():
 
 @app.task(queue="cleanup", expires=1)
 def prefetch_next_fragments(fragment_id: str, number_to_prefetch: int):
-    fragment = Fragment.objects.get(id=fragment_id)
-    fragments = Fragment.objects.filter(file=fragment.file)
+    fragment = Fragment.objects.select_related("file", "file__owner").get(id=fragment_id)
+    fragments = Fragment.objects.filter(file=fragment.file).select_related("channel", "file", "file__owner")
     filtered_fragments = fragments.filter(sequence__gt=fragment.sequence).order_by("sequence")[:number_to_prefetch]
 
     for next_fragment in filtered_fragments:

@@ -8,7 +8,7 @@ from website.models import File, Folder, ShareableLink, ShareAccessEvent, ShareA
     PerDeviceToken, UserZIP
 from website.models.file_related_models import PhotoMetadata, RawMetadata, SubtitleTrack, Moment
 from website.models.other_models import Notification
-from website.queries.display import FILE_DISPLAY_FIELDS
+from website.queries.display import FILE_DISPLAY_FIELDS, FOLDER_DISPLAY_FIELDS
 
 
 def _loaded_relation(obj, field: str):
@@ -205,17 +205,32 @@ class ShareFileSerializer(FileSerializer):
 
 class FolderSerializer:
 
+    SERIALIZER_FIELDS = (*FOLDER_DISPLAY_FIELDS, "is_locked", "lock_from_id")
+
+    @classmethod
+    def serialize_object(cls, folder: Folder, state) -> dict:
+        values = tuple(getattr(folder, field) for field in FOLDER_DISPLAY_FIELDS)
+        return cls.serialize_tuple((*values, state.lock_id is not None, state.lock_id))
+
+    @classmethod
+    def serialize_dict(cls, row: dict) -> dict:
+        return cls.serialize_tuple(tuple(row[field] for field in cls.SERIALIZER_FIELDS))
+
     @staticmethod
-    def serialize_dict(row: dict) -> dict:
+    def serialize_tuple(tuple_data: tuple) -> dict:
+        (
+            _id, _owner_id, parent_id, name, created_at, last_modified_at,
+            trashed_at, is_locked, lock_from_id,
+        ) = tuple_data
         result = {
-            "isDir": True, "id": row["id"], "name": row["name"], "parent_id": row["parent_id"],
-            "created": row["created_at"].isoformat(), "last_modified": row["last_modified_at"].isoformat(),
-            "isLocked": row["is_locked"],
+            "isDir": True, "id": _id, "name": name, "parent_id": parent_id,
+            "created": created_at.isoformat(), "last_modified": last_modified_at.isoformat(),
+            "isLocked": is_locked,
         }
-        if row["is_locked"]:
-            result["lockFrom"] = row["lock_from_id"]
-        if row["trashed_at"] is not None:
-            result["in_trash_since"] = row["trashed_at"].isoformat()
+        if is_locked:
+            result["lockFrom"] = lock_from_id
+        if trashed_at is not None:
+            result["in_trash_since"] = trashed_at.isoformat()
         return result
 
     @classmethod

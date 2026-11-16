@@ -1,6 +1,6 @@
 from copy import deepcopy
 
-from website.queries.display import load_file_display, load_folder_display, load_folder_displays
+from website.queries.display import load_file_display, load_folder_displays
 import hashlib
 import json
 import time
@@ -39,8 +39,10 @@ def _inputs(request):
 @throttle_classes([defaultAuthUserThrottle])
 def get_folder_info(request, folder_id):
     principal, credentials = _inputs(request)
-    folder_obj = permissions.authorize(ResourceAction.READ, principal, folder_id, credentials, resource_type=ResourceType.FOLDER).items[0].resource
-    breadcrumbs = build_breadcrumbs(folder_obj)
+    authorized = permissions.authorize(ResourceAction.READ_CHILDREN, principal, folder_id, credentials)
+    authorized_folder = authorized.root[0]
+    folder_obj = authorized_folder.resource
+    breadcrumbs = build_breadcrumbs(authorized)
 
     signature_epoch = int(time.time() // SIGNED_URL_EXPIRY_SECONDS)
     unsigned_payload = {
@@ -62,13 +64,13 @@ def get_folder_info(request, folder_id):
 
         return response
 
-    authorized = permissions.authorize(ResourceAction.READ_CHILDREN, principal, folder_id, credentials)
     cached_payload = cache_service.get_folder_content(folder_obj)
     if cached_payload is None:
-        children = load_entries(authorized.root[0].row, authorized.root[0].state)
-        folder_content = FolderSerializer.serialize_dict(load_folder_display(folder_obj.id, folder_obj.owner_id))
+        children = load_entries(authorized_folder.row, authorized_folder.state)
+        folder_content = FolderSerializer.serialize_object(folder_obj, authorized_folder.state)
         folder_rows = {str(row["id"]): row for row in load_folder_displays(
-            child for child in children if isinstance(child, Folder)
+            (child for child in children if isinstance(child, Folder)),
+            inherited_state=authorized_folder.state,
         )}
         folder_content["children"] = [
             FolderSerializer.serialize_dict(folder_rows[str(child.id)]) if isinstance(child, Folder)
@@ -345,7 +347,9 @@ def ultra_download_file_fragments_metadata(request, file_id):
 @permission_classes([IsAuthenticated])
 def get_fragment_url_view(request, fragment_id):
     principal, credentials = _inputs(request)
-    fragment = Fragment.objects.select_related("file").get(id=fragment_id, file__owner_id=principal.user_id)
+    fragment = Fragment.objects.select_related("file", "channel").get(
+        id=fragment_id, file__owner_id=principal.user_id,
+    )
     file = permissions.authorize(ResourceAction.DOWNLOAD_SELECTED, principal, str(fragment.file_id), credentials, resource_type=ResourceType.FILE).items[0].resource
     check_if_bots_exists(request.user)
 

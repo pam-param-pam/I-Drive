@@ -63,7 +63,8 @@ class ResourceLoader:
         )
         return tuple(loaded.context(row) for row in loaded.rows)
 
-    def load_many(self, refs, owner_id, locked_hierarchy=None, *, locked_files=None, projected=False, facts=None):
+    def load_many(self, refs, owner_id, locked_hierarchy=None, *, locked_files=None, projected=False, facts=None,
+                  include_ancestor_states=False):
         refs = tuple(refs)
         if len(refs) > MAX_FILES_IN_FOLDER + 1:
             raise BadRequestError("Too many resource references")
@@ -97,7 +98,10 @@ class ResourceLoader:
                     models[(kind, str(obj.id))] = obj
         if set(files) != file_ids or set(folders) != folder_ids:
             raise ResourceNotFoundError()
-        loaded = self.for_rows(refs, owner_id, files, folders, locked_hierarchy, facts=facts)
+        loaded = self.for_rows(
+            refs, owner_id, files, folders, locked_hierarchy, facts=facts,
+            include_ancestor_states=include_ancestor_states,
+        )
         if not projected:
             loaded.resources = tuple(models[(ref.resource_type.value, ref.resource_id)] for ref in refs)
         return loaded
@@ -122,7 +126,8 @@ class ResourceLoader:
             refs += (extra,)
         return self.for_rows(refs, owner_id, files, folders, facts=facts)
 
-    def for_rows(self, refs, owner_id, files, folders, locked_hierarchy=None, *, facts=None):
+    def for_rows(self, refs, owner_id, files, folders, locked_hierarchy=None, *, facts=None,
+                 include_ancestor_states=False):
         """Resolve ancestry once per distinct parent, without per-file contexts."""
         if locked_hierarchy is not None and not connection.in_atomic_block:
             raise RuntimeError("A locked hierarchy requires its active transaction")
@@ -138,7 +143,10 @@ class ResourceLoader:
         if any(row["owner_id"] != owner_id for row in (*ancestors.values(), *files.values())):
             raise ResourceNotFoundError()
 
-        states = build_states(starts, ancestors, facts, owner_id)
+        states = build_states(
+            starts, ancestors, facts, owner_id,
+            include_ancestor_states=include_ancestor_states,
+        )
         trash = {key for key, row in ancestors.items() if row["trashed_at"] is not None} if Fact.TRASH in facts else set()
         for row in files.values():
             row["explicit_trash_root"] = row["trashed_at"] is not None

@@ -42,7 +42,7 @@ def _extract_raw_metadata(other, lens) -> dict:
 
 def _download_and_decrypt_fragments(file_obj):
     raw_buffer = BytesIO()
-    fragments = file_obj.fragments.all().order_by("sequence")
+    fragments = file_obj.fragments.select_related("channel").order_by("sequence")
     decryptor = Decryptor(method=file_obj.get_encryption_method(), key=file_obj.key, iv=file_obj.iv)
     for frag in fragments:
         url = attachment_service.get_attachment_url(file_obj.owner, frag, file_obj)

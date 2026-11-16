@@ -5,7 +5,7 @@ from typing import Iterable
 from website.auth.permissions import ResourceRef, ResourceType
 from website.config import MAX_FILES_IN_FOLDER
 from website.core.errors import ResourceNotFoundError
-from website.models import File, Folder
+from website.models import File, Folder, FolderLockScope
 from website.queries.resource_loader import ResourceLoader
 
 
@@ -24,7 +24,27 @@ _LOCK_FIELDS = {"is_locked", "lock_from_id", "lock_from_name"}
 FILE_QUERY_FIELDS = tuple(field for field in FILE_DISPLAY_FIELDS if field not in _LOCK_FIELDS)
 
 
-def _add_lock_fields(rows: list[dict], resource_type: ResourceType) -> list[dict]:
+def _add_lock_fields(rows: list[dict], resource_type: ResourceType, inherited_folder_state=None) -> list[dict]:
+    if inherited_folder_state is not None:
+        if resource_type != ResourceType.FOLDER:
+            raise ValueError("Inherited folder state can only be used for folder displays")
+        direct_locks = {
+            str(folder_id)
+            for folder_id in FolderLockScope.objects.filter(
+                owner_id__in={row["owner_id"] for row in rows},
+                folder_id__in=(row["id"] for row in rows),
+            ).values_list("folder_id", flat=True)
+        }
+        for row in rows:
+            row_id = str(row["id"])
+            direct_lock = row_id in direct_locks
+            row.update(
+                is_locked=direct_lock or inherited_folder_state.lock_id is not None,
+                lock_from_id=row_id if direct_lock else inherited_folder_state.lock_id,
+                lock_from_name=row["name"] if direct_lock else inherited_folder_state.lock_name,
+            )
+        return rows
+
     by_owner = defaultdict(list)
     by_id = {str(row["id"]): row for row in rows}
     for row in rows:
@@ -51,7 +71,7 @@ def _display_queryset(model, owner_id: int, ids: Iterable[str]):
     return queryset
 
 
-def _load_displays(resources: Iterable, model, fields, resource_type: ResourceType) -> list[dict]:
+def _load_displays(resources: Iterable, model, fields, resource_type: ResourceType, inherited_folder_state=None) -> list[dict]:
     resources = tuple(resources)
     if not resources:
         return []
@@ -61,7 +81,7 @@ def _load_displays(resources: Iterable, model, fields, resource_type: ResourceTy
     rows = []
     for owner_id, ids in by_owner.items():
         rows.extend(_display_queryset(model, owner_id, ids).values(*fields))
-    _add_lock_fields(rows, resource_type)
+    _add_lock_fields(rows, resource_type, inherited_folder_state)
     by_id = {str(row["id"]): row for row in rows}
     return [by_id[str(resource.id)] for resource in resources if str(resource.id) in by_id]
 
@@ -70,8 +90,12 @@ def load_file_displays(files: Iterable[File]) -> list[dict]:
     return _load_displays(files, File, FILE_QUERY_FIELDS, ResourceType.FILE)
 
 
-def load_folder_displays(folders: Iterable[Folder]) -> list[dict]:
-    return _load_displays(folders, Folder, FOLDER_DISPLAY_FIELDS, ResourceType.FOLDER)
+def load_folder_displays(folders: Iterable[Folder], inherited_state=None) -> list[dict]:
+    """Load folder display rows, optionally inheriting the already-authorized parent state."""
+    return _load_displays(
+        folders, Folder, FOLDER_DISPLAY_FIELDS, ResourceType.FOLDER,
+        inherited_folder_state=inherited_state,
+    )
 
 
 def _load_display(resource_id: str, owner_id: int, model, fields, resource_type: ResourceType) -> dict:

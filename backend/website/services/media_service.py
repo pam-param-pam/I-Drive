@@ -17,7 +17,7 @@ from website.core.media.stream.sources.FragmentByteSource import FragmentedDisco
 from website.core.media.stream.sources.ZipByteSource import ZipByteSource
 from website.core.media.utils import decrypt_bytes, fetch_discord_file, build_binary_response, build_streaming_response
 from website.models import File, Moment, Subtitle, Thumbnail
-from website.queries.selectors import check_if_bots_exists
+from website.queries.selectors import check_if_bots_exists, get_bots_count
 from website.services import attachment_service, cache_service, zip_service
 
 
@@ -35,7 +35,7 @@ def get_thumbnail_response(request, principal: SignedResourcePrincipal, thumbnai
     isInline = validate_key(request.GET, "inline", bool, default=False, converter=param_to_bool)
     file_obj = permissions.authorize(ResourceAction.STREAM_THUMBNAIL, principal).items[0].resource
     try:
-        thumbnail = Thumbnail.objects.get(id=thumbnail_id, file_id=file_obj.id)
+        thumbnail = Thumbnail.objects.select_related("channel").get(id=thumbnail_id, file_id=file_obj.id)
     except Thumbnail.DoesNotExist as exception:
         raise ResourceNotFoundError() from exception
 
@@ -66,7 +66,7 @@ def get_moment_response(request, principal: SignedResourcePrincipal, moment_id: 
     isInline = validate_key(request.GET, "inline", bool, default=False, converter=param_to_bool)
     file_obj = _authorized_signed_file(principal)
     try:
-        moment = Moment.objects.get(id=moment_id, file_id=file_obj.id)
+        moment = Moment.objects.select_related("channel").get(id=moment_id, file_id=file_obj.id)
     except Moment.DoesNotExist as exception:
         raise ResourceNotFoundError() from exception
 
@@ -90,7 +90,7 @@ def get_subtitle_response(request, principal: SignedResourcePrincipal, subtitle_
     isInline = validate_key(request.GET, "inline", bool, default=False, converter=param_to_bool)
     file_obj = _authorized_signed_file(principal)
     try:
-        subtitle = Subtitle.objects.get(id=subtitle_id, file_id=file_obj.id)
+        subtitle = Subtitle.objects.select_related("channel").get(id=subtitle_id, file_id=file_obj.id)
     except Subtitle.DoesNotExist as exception:
         raise ResourceNotFoundError() from exception
 
@@ -117,7 +117,7 @@ def get_file_response(request, principal: SignedResourcePrincipal):
 
     referer = request.headers.get('Referer')
 
-    fragments = file_obj.fragments.all().order_by("sequence")
+    fragments = file_obj.fragments.select_related("channel").order_by("sequence")
     user = file_obj.owner  # without this call it will break lol
 
     check_if_bots_exists(user)
@@ -152,7 +152,7 @@ def get_zip_response(request, principal: SignedResourcePrincipal):
     dict_files = zip_service.iter_zip_entries(principal, roots, scope)
 
     raw = validate_key(request.GET, "raw", bool, default=False, converter=param_to_bool)
-    num_bots = check_if_bots_exists(user)
+    num_bots = get_bots_count(user)
     source = ZipByteSource(dict_files=dict_files, owner=user, num_bots=num_bots, decrypted=not raw)
 
     return build_streaming_response(
@@ -177,7 +177,7 @@ def get_zip_entry_response(request, principal: SignedResourcePrincipal):
     filename_b64 = validate_key(request.GET, "filename", str)
 
     filename = base64.b64decode(filename_b64).decode()
-    fragments = file_obj.fragments.all().order_by("sequence")
+    fragments = file_obj.fragments.select_related("channel").order_by("sequence")
     user = file_obj.owner
 
     check_if_bots_exists(user)

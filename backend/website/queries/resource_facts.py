@@ -42,13 +42,14 @@ def ancestor_chain(start, ancestors):
     return tuple(chain)
 
 
-def build_states(starts, ancestors, facts, owner_id):
+def build_states(starts, ancestors, facts, owner_id, *, include_ancestor_states=False):
     trash = {key for key, row in ancestors.items() if row["trashed_at"] is not None} if Fact.TRASH in facts else set()
     deleting = {key for key, row in ancestors.items() if row["state"] == "deleting"} if Fact.DELETION in facts else set()
     locks = load_locks(owner_id, ancestors) if Fact.LOCK in facts else {}
     needs_ancestors = bool(facts & {Fact.ANCESTORS, Fact.TRASH, Fact.DELETION, Fact.LOCK})
     states = {}
-    for start in starts:
+    state_ids = ancestors.keys() if include_ancestor_states else starts
+    for start in state_ids:
         chain = ancestor_chain(start, ancestors) if needs_ancestors else ()
         lock_id = next((key for key in chain if key in locks), None)
         states[start] = FolderState(
