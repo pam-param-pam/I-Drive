@@ -23,7 +23,8 @@ function createState() {
 
 export const useWebSocketStore = defineStore("websocket", {
    state: () => ({
-      sockets: {}
+      sockets: {},
+      visibilityListenerAttached: false
    }),
 
    actions: {
@@ -31,6 +32,7 @@ export const useWebSocketStore = defineStore("websocket", {
       // ---------- PUBLIC API ----------
 
       connect(key, url, token) {
+         this._ensureVisibilityListener()
          const state = this._ensure(key)
 
          // if same URL and already open → ignore
@@ -81,7 +83,34 @@ export const useWebSocketStore = defineStore("websocket", {
          return this.sockets[key]?.status || "idle"
       },
 
+      reconnectClosedSockets() {
+         if (document.hidden) return
+
+         for (const [key, state] of Object.entries(this.sockets)) {
+            if (state.status !== "closed" || !state.url) continue
+
+            if (state.reconnectTimer) {
+               clearTimeout(state.reconnectTimer)
+               state.reconnectTimer = null
+            }
+
+            this.connect(key, state.url, state.token)
+         }
+      },
+
       // ---------- INTERNAL ----------
+
+      _ensureVisibilityListener() {
+         if (this.visibilityListenerAttached) return
+
+         document.addEventListener("visibilitychange", () => {
+            if (!document.hidden) {
+               this.reconnectClosedSockets()
+            }
+         })
+
+         this.visibilityListenerAttached = true
+      },
 
       _ensure(key) {
          if (!this.sockets[key]) {
@@ -162,7 +191,9 @@ export const useWebSocketStore = defineStore("websocket", {
          if (!state) return
 
          state.status = "closed"
-         this._scheduleReconnect(key)
+         if (!document.hidden) {
+            this._scheduleReconnect(key)
+         }
       },
 
       _onError(key) {
@@ -174,7 +205,7 @@ export const useWebSocketStore = defineStore("websocket", {
 
       _scheduleReconnect(key) {
          const state = this.sockets[key]
-         if (!state || !state.url) return
+         if (!state || !state.url || state.reconnectTimer) return
 
          const delay = Math.min(1000 * 2 ** state.reconnectAttempts, 10000)
          state.reconnectAttempts++
@@ -182,6 +213,10 @@ export const useWebSocketStore = defineStore("websocket", {
          console.warn(`[WS:${key}] reconnect in ${delay}ms`)
 
          state.reconnectTimer = setTimeout(() => {
+            state.reconnectTimer = null
+
+            if (document.hidden) return
+
             this.connect(key, state.url, state.token)
          }, delay)
       }

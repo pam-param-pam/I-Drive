@@ -2,6 +2,21 @@ import { useMainStore } from "@/stores/mainStore.js"
 import { watch } from "vue"
 import { getFile } from "@/api/files.js"
 
+
+let fileConfigResolver = null
+
+
+export function registerFileConfigResolver(resolver) {
+   fileConfigResolver = resolver
+
+   return () => {
+      if (fileConfigResolver === resolver) {
+         fileConfigResolver = null
+      }
+   }
+}
+
+
 async function handleServiceWorkerMessage(event) {
    const message = event.data
 
@@ -12,7 +27,9 @@ async function handleServiceWorkerMessage(event) {
 
    if (message?.type === "FILE_CONFIG_MISSING") {
       try {
-         const file = await getFile(message.fileId)
+         const file = fileConfigResolver
+            ? await fileConfigResolver(message.fileId)
+            : await getFile(message.fileId)
 
          navigator.serviceWorker.controller?.postMessage({
             type: "FILE_CONFIG_MISSING_RESPONSE",

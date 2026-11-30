@@ -35,6 +35,7 @@ import { baseWS } from "@/utils/constants.js"
 import { getDownloader } from "@/transfers/downloads/Downloader.js"
 import { smartDownload } from "@/utils/downloadUtils.js"
 import buttons from "@/utils/buttons.js"
+import { registerFileConfigResolver } from "@/utils/serviceWorkerUtils.js"
 
 export default {
    name: "files",
@@ -62,7 +63,8 @@ export default {
          shareObj: {},
          shareState: "fetching",
          loading: false,
-         error: null
+         error: null,
+         unregisterFileConfigResolver: null
       }
    },
 
@@ -82,11 +84,13 @@ export default {
    created() {
       document.title = "share"
 
+      this.unregisterFileConfigResolver = registerFileConfigResolver(fileId => this.resolveShareFileConfig(fileId))
       this.setDisabledCreation(true)
       this.fetchShare()
       this.startWebsocket()
    },
    unmounted(){
+      this.unregisterFileConfigResolver?.()
       this.disconnect("share")
    },
    watch: {
@@ -97,8 +101,19 @@ export default {
 
    methods: {
       humanTime,
-      ...mapActions(useMainStore, ["setItemsLoading", "setItemsError", "setDisabledCreation", "setItems", "setLastFolder"]),
+      ...mapActions(useMainStore, ["setItemsLoading", "setItemsError", "setDisabledCreation", "setItems", "setLastFolder", "updateItem"]),
       ...mapActions(useWebSocketStore, ["connect", "send", "disconnect", "send"]),
+      async resolveShareFileConfig(fileId) {
+         const response = await getShare(this.token, this.folderId)
+         const file = response.share.find(item => String(item.id) === String(fileId))
+
+         if (!file) {
+            throw new Error(`File ${fileId} is not available in this share`)
+         }
+
+         this.updateItem(file)
+         return file
+      },
       startWebsocket() {
          this.connect("share", baseWS + "/share", this.token)
       },
