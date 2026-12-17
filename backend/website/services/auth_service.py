@@ -8,7 +8,9 @@ from django.contrib.auth import user_logged_in, user_logged_out
 from django.contrib.auth.models import User
 from django.db import transaction
 
-from website.config import TOKEN_EXPIRY_DAYS
+from website.auth.permissions.network import ip_is_allowed
+from website.auth.utils import _trusted_client_ip
+from website.config import REGISTRATION_ENABLED, TOKEN_EXPIRY_DAYS
 from website.constants import cache, QR_CODE_SESSION_EXPIRY, EventCode
 from website.core.Serializers import DeviceTokenSerializer
 from website.core.http.context import RequestContext
@@ -198,6 +200,12 @@ def logout_device(request, user: User, device_id: str) -> None:
 
 
 def register_user(request, username: str, password: str) -> tuple[str, PerDeviceToken]:
+    if REGISTRATION_ENABLED == "disabled":
+        raise ResourcePermissionError("Registration is disabled.")
+
+    if REGISTRATION_ENABLED == "enabled_ip_allowed_only" and not ip_is_allowed(_trusted_client_ip(request)):
+        raise ResourcePermissionError("IP validation failed. Must be private or allowed.")
+
     username = validate_value(username, str, checks=[NotEmpty])
     password = validate_value(password, str, checks=[NotEmpty])
 

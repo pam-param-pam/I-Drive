@@ -4,8 +4,8 @@ from rest_framework.decorators import throttle_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.permissions import IsAuthenticated
 
-from website.auth.permissions import AllowedNetwork, PrincipalFactory
-from website.auth.throttle import defaultAnonUserThrottle, LoginThrottle, RegisterThrottle, PasswordChangeThrottle, defaultAuthUserThrottle
+from website.auth.permissions import PrincipalFactory
+from website.auth.throttle import LoginThrottle, RegisterThrottle, PasswordChangeThrottle, defaultAuthUserThrottle
 from website.core.Serializers import DeviceTokenSerializer
 from website.core.helpers import extract_key
 from website.models import PerDeviceToken
@@ -41,7 +41,7 @@ def logout_per_device_view(request):
 
 @api_view(['POST'])
 @throttle_classes([RegisterThrottle])
-@permission_classes([AllowAny & AllowedNetwork])
+@permission_classes([AllowAny])
 def register_user_view(request):
     username = extract_key(request.data, "username")
     password = extract_key(request.data, "password")

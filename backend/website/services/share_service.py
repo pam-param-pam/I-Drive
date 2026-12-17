@@ -202,6 +202,21 @@ def _get_owned_share(principal: UserPrincipal, share_id: str, for_update: bool =
     return share
 
 
+def update_share_expiry(principal: UserPrincipal, share_id: str, unit: str, value: int) -> ShareableLink:
+    validate_value(value, int, checks=[IsPositive])
+    if isinstance(value, bool) or unit not in ("minutes", "hours", "days"):
+        raise BadRequestError("Invalid share duration.")
+    try:
+        expiration_time = timezone.now() + timedelta(**{unit: value})
+    except OverflowError:
+        raise BadRequestError("Share duration is too large.") from None
+    with transaction.atomic():
+        share = _get_owned_share(principal, share_id, for_update=True)
+        share.expiration_time = expiration_time
+        share.save(update_fields=["expiration_time"])
+        return share
+
+
 def delete_share(principal: UserPrincipal, share_id: str) -> None:
     with transaction.atomic():
         share = _get_owned_share(principal, share_id, for_update=True)

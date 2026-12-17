@@ -76,6 +76,15 @@ def delete_share(request, token):
     return HttpResponse(status=204)
 
 
+@api_view(["PATCH"])
+@throttle_classes([defaultAuthUserThrottle])
+@permission_classes([IsAuthenticated])
+def update_share_expiry(request, token):
+    principal, _ = _user_inputs(request)
+    share = share_service.update_share_expiry(principal, token, extract_key(request.data, "unit"), extract_key(request.data, "value"))
+    return JsonResponse({"expire": share.expiration_time.isoformat()}, status=200)
+
+
 @api_view(["GET"])
 @throttle_classes([defaultAuthUserThrottle])
 @permission_classes([IsAuthenticated])

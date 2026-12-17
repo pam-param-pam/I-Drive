@@ -23,10 +23,12 @@
                         <a :href="buildLink(share)" target="_blank">{{ share.name }}</a>
                      </td>
                      <td class="expiry-column">
+                        <span class="share-expiry" role="button" tabindex="0" @click="editExpiry(share)" @keydown.enter.prevent="editExpiry(share)" @keydown.space.prevent="editExpiry(share)">
                         <template v-if="share.expire !== 0"
                         >{{ humanTime(share.expire) }}
                         </template>
                         <template v-else>{{ $t("permanent") }}</template>
+                        </span>
                      </td>
                      <td class="small">
                         <button
@@ -133,6 +135,13 @@ export default {
    },
 
    methods: {
+      editExpiry(share) {
+         this.showHover({
+            prompt: "EditShareExpiry",
+            props: { share },
+            confirm: (expiry) => { share.expire = expiry }
+         })
+      },
       humanTime,
       ...mapActions(useMainStore, ["showHover"]),
 
@@ -177,6 +186,17 @@ export default {
 }
 </script>
 <style>
+.share-expiry {
+   cursor: pointer;
+   transition: opacity 0.15s ease;
+}
+
+.share-expiry:hover,
+.share-expiry:focus-visible {
+   opacity: 0.7;
+   text-decoration: underline;
+}
+
 .empty-state {
    display: flex;
    flex-direction: column;

@@ -14,9 +14,8 @@ from .views.itemManagmentViews import rename_view, move_items_to_trash_view, mov
     delete_view, change_folder_password_view, restore_from_trash_view, create_folder_view, reset_folder_password_view, update_media_position_view, add_tag_view, remove_tag_view, \
     remove_moment_view, \
     add_moment_view, add_subtitle_view, remove_subtitle_view, rename_subtitle_view, create_zip_model_view, delete_thumbnail_view
-from .views.shareViews import get_shares, delete_share, create_share, view_share, create_share_zip_model, share_get_subtitles, check_share_password, get_share_visits, get_visit_events
+from .views.shareViews import get_shares, delete_share, update_share_expiry, create_share, view_share, create_share_zip_model, share_get_subtitles, check_share_password, get_share_visits, get_visit_events
 from .views.streamViews import serve_thumbnail, stream_file, stream_zip_files, serve_moment, serve_subtitle
-from .views.testViews import get_discord_state
 from .views.uploadViews import create_file_view, create_or_edit_thumbnail_view, edit_file_view
 from .views.userViews import users_me, update_settings, get_discord_settings_view, create_channel_and_webhook_view, delete_webhook_view, add_bot_view, \
     delete_bot_view, update_attachment_name_view, can_upload, discord_settings_start_view, reset_discord_settings_view, \
@@ -151,6 +150,7 @@ urlpatterns = [
     path("shares/<token>/visits", ['GET'], get_share_visits, name="get share visits"),
     path("shares/<token>/visits/<visit_id>", ['GET'], get_visit_events, name="get access event data"),
     path("shares/<token>", ['DELETE'], delete_share, name="delete share"),
+    path("shares/<token>", ['PATCH'], update_share_expiry, name="update share expiry"),
     path('shares/<token>', ['GET'], view_share, name='view_share'),
     path('shares/<token>/folders/<folder_id>', ['GET'], view_share, name='view_share'),
     path("shares/<token>/files/<file_id>/subtitles", ['GET'], share_get_subtitles, name="view share file all subtitles"),
@@ -162,8 +162,6 @@ urlpatterns = [
     django_path("", include("django_prometheus.urls")),
 
     path('healthcheck/', ['GET'], healthcheck_view, name='check health of the backend server'),
-
-    django_path('test/<user_id>', get_discord_state),
 
     # 80 endpoints
 ]

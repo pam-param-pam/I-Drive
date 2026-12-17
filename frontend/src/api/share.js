@@ -27,6 +27,10 @@ export async function deleteShare(token) {
    return response.data
 }
 
+export async function updateShareExpiry(token, data) {
+   return (await backendInstance.patch(`/shares/${token}`, data)).data
+}
+
 
 export async function getShareVisits(token) {
    let url = `/shares/${token}/visits`

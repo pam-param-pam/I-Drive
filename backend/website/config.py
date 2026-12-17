@@ -7,6 +7,7 @@ CONFIG_FILE_PATH = os.environ.get("IDRIVE_CONFIG_FILE", "idrive.config.json")
 
 
 DEFAULT_CONFIG = {
+    "REGISTRATION_ENABLED": "enabled",
     "NUMBER_OF_CHANNELS": 5,
     "MAX_NUMBER_OF_CHANNELS": 10,
     "NUMBER_OF_WEBHOOKS_PER_CHANNEL": 2,
@@ -68,10 +69,13 @@ def validate_config(config):
     if not isinstance(config["GENERATE_RAW_THUMBNAILS"], bool):
         raise ValueError("GENERATE_RAW_THUMBNAILS must be true or false")
 
+    if config["REGISTRATION_ENABLED"] not in ("disabled", "enabled", "enabled_ip_allowed_only"):
+        raise ValueError("REGISTRATION_ENABLED must be disabled, enabled or enabled_ip_allowed_only")
+
 
 CONFIG = load_config()
 
-
+REGISTRATION_ENABLED = CONFIG["REGISTRATION_ENABLED"]
 NUMBER_OF_CHANNELS = CONFIG["NUMBER_OF_CHANNELS"]
 MAX_NUMBER_OF_CHANNELS = CONFIG["MAX_NUMBER_OF_CHANNELS"]
 NUMBER_OF_WEBHOOKS_PER_CHANNEL = CONFIG["NUMBER_OF_WEBHOOKS_PER_CHANNEL"]

@@ -54,6 +54,7 @@ export default {
    name: "prompts",
 
    components: {
+      EditShareExpiry: defineAsyncComponent(() => import("./EditShareExpiry.vue")),
       Info,
       Delete,
       MoveToTrash,
