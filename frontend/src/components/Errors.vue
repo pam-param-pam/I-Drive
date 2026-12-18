@@ -57,6 +57,10 @@ const errors = {
       icon: "gps_off",
       title: "errors.notFound"
    },
+  423: {
+      icon: "lock",
+      title: "errors.e2eeDecryptionRequired"
+   },
    429: {
       icon: "speed",
       title: "errors.rateLimit"

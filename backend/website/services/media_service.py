@@ -114,7 +114,6 @@ def get_file_response(request, principal: SignedResourcePrincipal):
     isInline = validate_key(request.GET, "inline", bool, default=False, converter=param_to_bool)
     raw = validate_key(request.GET, "raw", bool, default=False, converter=param_to_bool)
     file_obj = _authorized_signed_file(principal)
-
     referer = request.headers.get('Referer')
 
     fragments = file_obj.fragments.select_related("channel").order_by("sequence")
@@ -167,6 +166,8 @@ def get_zip_response(request, principal: SignedResourcePrincipal):
 
 def get_zip_entry_response(request, principal: SignedResourcePrincipal):
     file_obj = _authorized_signed_file(principal, for_zip=True)
+    if file_obj.end_to_end_encryption:
+        raise BadRequestError("End-to-end encrypted ZIP files cannot be opened")
     isInline = validate_key(request.GET, "inline", bool, default=False, converter=param_to_bool)
     referer = request.headers.get('Referer')
 

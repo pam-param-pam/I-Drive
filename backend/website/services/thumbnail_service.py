@@ -31,6 +31,8 @@ class ThumbnailMutationResult:
 
 
 def _validated_thumbnail_values(file_obj: File, data: dict, attachment_resolver=None) -> dict:
+    if file_obj.end_to_end_encryption:
+        raise BadRequestError("E2EE files cannot have thumbnails")
     """Validate thumbnail eligibility and bind its remote attachment to the file owner."""
     if file_obj.type not in ("Video", "Raw image", "Image", "Audio"):
         raise BadRequestError(f"Thumbnail is not allowed for file type: {file_obj.type}")

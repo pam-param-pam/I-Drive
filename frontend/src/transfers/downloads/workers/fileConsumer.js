@@ -118,7 +118,8 @@ export class FileConsumer extends PipelineWorker {
          }
       }
 
-      return await fetch(`/raw-file/${queueItem.file.id}`, options)
+      const url = `/raw-file/${queueItem.file.id}${queueItem.backendDecryptNormal ? "?normalDecryption=server" : ""}`
+      return await fetch(url, options)
    }
 
    async validateResponse(response, queueItem) {

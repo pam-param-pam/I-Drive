@@ -320,7 +320,8 @@
                v-show="
                   headerButtons.modifyFile &&
                   contextMenuState.advanced &&
-                  this.selected[0].type === 'Video'
+                  this.selected[0].type === 'Video' &&
+                  !this.selected[0].end_to_end_encryption
                "
                id="subtitles"
                :label="$t('buttons.editSubtitles')"
@@ -505,7 +506,8 @@ export default {
          let item = this.selected[0]
          let thumbnailTypes = ["Image", "Raw image", "Video", "Audio"]
 
-         return item && !item.isDir && (item.thumbnail_url || thumbnailTypes.some(type => item.type?.includes(type)))
+         return item && !item.isDir && !item.end_to_end_encryption &&
+            (item.thumbnail_url || thumbnailTypes.some(type => item.type?.includes(type)))
       }
    },
 

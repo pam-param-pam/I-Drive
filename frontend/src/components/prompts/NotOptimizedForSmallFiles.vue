@@ -44,8 +44,9 @@ export default {
       ...mapActions(useMainStore, ["closeHover"]),
 
       async submit() {
-         if (this.currentPrompt.confirm) this.currentPrompt.confirm()
+         const confirm = this.currentPrompt?.confirm
          this.closeHover()
+         if (confirm) await confirm()
       }
    }
 }

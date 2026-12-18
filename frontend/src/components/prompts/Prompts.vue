@@ -49,6 +49,8 @@ import ShareVisits from "@/components/prompts/ShareVisits.vue"
 import ShareVisitEvents from "@/components/prompts/ShareVisitEvents.vue"
 import SingleNotification from "@/components/prompts/SingleNotification.vue"
 import SkipOnboarding from "@/components/prompts/SkipOnboarding.vue"
+import SaveE2eePhrase from "@/components/prompts/SaveE2eePhrase.vue"
+import UnlockE2eeFile from "@/components/prompts/UnlockE2eeFile.vue"
 
 export default {
    name: "prompts",
@@ -85,6 +87,8 @@ export default {
       ShareVisitEvents,
       SingleNotification,
       SkipOnboarding,
+      SaveE2eePhrase,
+      UnlockE2eeFile,
       ScanQrCode: defineAsyncComponent(() => import("@/components/prompts/ScanQrCode.vue")),
       FileStats: defineAsyncComponent(() => import("@/components/prompts/FileStats.vue"))
    },

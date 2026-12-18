@@ -14,6 +14,7 @@ class UserSettings(models.Model):
     concurrent_upload_requests = models.SmallIntegerField(default=4)
     subfolders_in_shares = models.BooleanField(default=True)
     encryption_method = models.SmallIntegerField(default=2)
+    end_to_end_encryption = models.BooleanField(default=False)
     keep_creation_timestamp = models.BooleanField(default=False)
     popup_preview = models.BooleanField(default=False)
     item_info_shortcut = models.BooleanField(default=True)

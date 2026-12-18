@@ -58,6 +58,8 @@
                <h3>{{ $t("settings.encryptionMethod") }}</h3>
                <BaseSelect v-model="encryptionMethod" :options="encryptionMethods" value-type="number" class="input input--halfblock"/>
 
+               <p><label><input v-model="endToEndEncryption" type="checkbox" /> {{ $t("settings.endToEndEncryption") }}</label></p>
+
                <h3>{{ $t("settings.language") }}</h3>
                <languages v-model:locale="locale" class="input input--block"></languages>
             </div>
@@ -136,6 +138,7 @@ export default {
          locale: "",
          concurrentUploadRequests: 4,
          encryptionMethod: null,
+         endToEndEncryption: false,
          keepCreationTimestamp: false,
          popupPreview: false,
          itemInfoShortcut: false,
@@ -174,6 +177,7 @@ export default {
       this.dateFormat = this.settings.dateFormat
       this.concurrentUploadRequests = this.settings.concurrentUploadRequests
       this.encryptionMethod = this.settings.encryptionMethod
+      this.endToEndEncryption = this.settings.endToEndEncryption
       this.keepCreationTimestamp = this.settings.keepCreationTimestamp
       this.popupPreview = this.settings.popupPreview
       this.itemInfoShortcut = this.settings.itemInfoShortcut
@@ -205,6 +209,10 @@ export default {
       }, 1000),
 
       saveSettings: throttle(async function(event) {
+         if (this.endToEndEncryption && this.encryptionMethod === 0) {
+            this.$toast.error(this.$t("settings.e2eeRequiresEncryption"))
+            return
+         }
          if (this.concurrentUploadRequests <= 0) {
             this.$toast.error(this.$t("settings.concurrentUploadRequestsIsNegative"))
             return
@@ -216,6 +224,7 @@ export default {
             dateFormat: this.dateFormat,
             concurrentUploadRequests: this.concurrentUploadRequests,
             encryptionMethod: this.encryptionMethod,
+            endToEndEncryption: this.endToEndEncryption,
             keepCreationTimestamp: this.keepCreationTimestamp,
             popupPreview: this.popupPreview,
             itemInfoShortcut: this.itemInfoShortcut,

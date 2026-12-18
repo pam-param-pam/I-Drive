@@ -143,6 +143,7 @@ def view_share(request, token, folder_id=None):
     return JsonResponse({
         "share": folder_content,
         "breadcrumbs": breadcrumbs,
+        "current_folder": {"id": folder_id, "name": resolution.requested.name} if folder_id else None,
         "expiry": resolution.expiration_time.isoformat(),
         "id": resolution.share_id,
     })

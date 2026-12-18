@@ -19,6 +19,7 @@ FILE_DISPLAY_FIELDS = (
     "last_modified_at", "encryption_method", "in_trash_since", "extension",
     "parent_id", "crc", "subs_count", "has_photo_metadata", "has_raw_metadata",
     "thumbnail_cache_id", "has_video_metadata", "iv", "key",
+    "frontend_id", "end_to_end_encryption", "e2ee_salt", "e2ee_counter", "e2ee_verifier",
 )
 _LOCK_FIELDS = {"is_locked", "lock_from_id", "lock_from_name"}
 FILE_QUERY_FIELDS = tuple(field for field in FILE_DISPLAY_FIELDS if field not in _LOCK_FIELDS)

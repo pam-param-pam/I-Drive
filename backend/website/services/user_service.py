@@ -52,6 +52,7 @@ def update_user_settings(principal: UserPrincipal, data: dict) -> UserSettings:
     subfolders_in_shares = validate_key(data, "subfoldersInShares", bool, default=None)
     keep_creation_timestamp = validate_key(data, "keepCreationTimestamp", bool, default=None)
     encryption_method = validate_key(data, "encryptionMethod", int, default=None)
+    end_to_end_encryption = validate_key(data, "endToEndEncryption", bool, default=None)
     theme = validate_key(data, "theme", str, default=None)
     clientside_decryption_method = validate_key(data, "clientsideDecryptionMethod", int, default=None)
 
@@ -89,6 +90,11 @@ def update_user_settings(principal: UserPrincipal, data: dict) -> UserSettings:
         except ValueError as exception:
             raise BadRequestError("Invalid clientside decryption method") from exception
         settings.clientside_decryption_method = clientside_decryption_method
+
+    if end_to_end_encryption is not None:
+        settings.end_to_end_encryption = end_to_end_encryption
+    if settings.end_to_end_encryption and settings.encryption_method == EncryptionMethod.Not_Encrypted.value:
+        raise BadRequestError("End to end encryption requires normal file encryption")
 
     # ---- SIMPLE ASSIGNMENTS ----
 

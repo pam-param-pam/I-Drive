@@ -161,9 +161,14 @@ class FileAdmin(IDriveHistoryAdmin):
     base64 = ["key", "iv"]
     exclude = ('encryption_method', )
     readonly_fields = ('is_locked', 'formatted_encryption_method', 'media_tag')
-    ordering = ["-created_at"]
-    list_display = ['name', 'parent', 'size', 'owner', 'state', 'type', 'created_at', 'is_trashed', 'is_locked']
+    ordering = ["-internal_created_at"]
+    list_display = ['name', 'parent', 'size', 'owner', 'state', 'type', 'end_to_end_encryption', 'display_created_at', 'is_trashed', 'is_locked']
+    list_filter = ['end_to_end_encryption']
     search_fields = ['name', 'id', 'type', 'owner__username']
+
+    @admin.display(description="Created at", ordering="internal_created_at")
+    def display_created_at(self, obj: File):
+        return obj.internal_created_at
 
     def get_queryset(self, request):
         locked_ancestor = Q()
@@ -199,6 +204,9 @@ class FileAdmin(IDriveHistoryAdmin):
     @easy.with_tags()
     @easy.smart(short_description="Preview")
     def media_tag(self, obj: File):
+        if obj.end_to_end_encryption:
+            return "End-to-end encrypted — preview unavailable in admin"
+
         file_path = f"/files/{obj.id}/stream"
         file_signed = sign_resource(file_path)
         file_url = f"{API_BASE_URL}{file_path}{file_signed}"

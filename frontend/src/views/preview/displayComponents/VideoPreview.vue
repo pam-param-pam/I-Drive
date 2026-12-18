@@ -96,7 +96,7 @@ export default {
       },
 
       videoTimeUpdate() {
-         if (!this.videoRef) return
+         if (!this.videoRef || this.file?.end_to_end_encryption) return
 
          let position = Math.floor(this.videoRef.currentTime)
          if (Math.abs(position - this.lastSentMediaPosition) >= 10) {

@@ -59,7 +59,6 @@ export async function signup(username, password) {
 
 
 export async function logout() {
-
    let store = useMainStore()
 
    let token = store.token

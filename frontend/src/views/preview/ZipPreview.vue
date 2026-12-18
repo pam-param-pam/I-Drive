@@ -46,7 +46,7 @@ export default {
    methods: {
       ...mapActions(useMainStore, ["addSelected"]),
       onClose() {
-         this.$router.replace({ name: "Zip", params: { ...this.$route.params } })
+         this.$router.replace({ name: this.$route.name === "ShareZipPreview" ? "ShareZip" : "Zip", params: { ...this.$route.params } })
       }
    }
 }

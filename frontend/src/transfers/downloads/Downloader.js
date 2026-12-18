@@ -56,7 +56,7 @@ export class Downloader {
       })
    }
 
-   async downloadFile(file) {
+   async downloadFile(file, { backendDecryptNormal = false } = {}) {
       this.checkIfSupported()
       this.initRuntimeDownload()
 
@@ -75,7 +75,8 @@ export class Downloader {
       await this.fileQueue.put({
          file,
          offset: 0,
-         fileHandle
+         fileHandle,
+         backendDecryptNormal: file.end_to_end_encryption && backendDecryptNormal
       })
 
       this.startFileConsumer()

@@ -55,6 +55,7 @@ export default {
       ...mapState(useMainStore, ["sortedItems", "perms", "settings"]),
 
       useSW() {
+         if (this.file?.end_to_end_encryption) return true
          return this.settings.clientsideDecryptionMethod === ClientsideDecryptionMethod.ALWAYS ||
            this.settings.clientsideDecryptionMethod === ClientsideDecryptionMethod.DESKTOP_ONLY && isDesktop()
       },
@@ -65,7 +66,7 @@ export default {
       },
 
       mediaPosition() {
-         if (!this.file) return null
+         if (!this.file || this.file.end_to_end_encryption) return null
          let pos = this.mediaPositions.find(mediaPosition => mediaPosition.file_id === this.file.id)
          if (pos) {
             return pos.timestamp
@@ -76,7 +77,7 @@ export default {
       headerButtons() {
          return {
             toggleImageFullSize: true,
-            showMoments: this.perms?.modify,
+            showMoments: this.perms?.modify && !this.file?.end_to_end_encryption,
             rename: this.perms?.modify,
             delete: this.perms?.modify,
             download: this.perms?.download,
@@ -87,6 +88,7 @@ export default {
 
    methods: {
       async fetchMediaPositionIfNeeded(file) {
+         if (file.end_to_end_encryption) return
          if (
            this.checkedMediaPositionIds.has(file.id) ||
            this.loadingMediaPositionIds.has(file.id)
@@ -97,7 +99,7 @@ export default {
 
          const fileIds = this.sortedItems
            .slice(Math.max(0, currentIndex - 45), currentIndex + 45)
-           .filter(item => item.type === 'Video' || item.type === 'Audio')
+           .filter(item => !item.end_to_end_encryption && (item.type === 'Video' || item.type === 'Audio'))
            .map(item => item.id)
 
          fileIds.forEach(id => this.loadingMediaPositionIds.add(id))
@@ -135,7 +137,7 @@ export default {
       },
 
       onPreviewEvent({ type, payload }) {
-         if (type === PreviewEvent.MEDIA_TIME_UPDATE) {
+         if (type === PreviewEvent.MEDIA_TIME_UPDATE && this.file && !this.file.end_to_end_encryption) {
             const position = payload.timestamp
 
             this.upsertMediaPosition(this.file.id, position)

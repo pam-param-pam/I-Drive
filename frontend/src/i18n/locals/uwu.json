@@ -47,6 +47,8 @@
     "openFile": "Open fiwe",
     "openFolder": "Open fowdew",
     "previous": "Pwevious",
+    "proceed": "Pwoceed (•̀ᴗ•́)و",
+    "skip": "Skip",
     "proceedAnyway": "Pwoceed anywway (•̀ᴗ•́)و",
     "reEnable": "We enabwe",
     "removeTag": "Wemove tag",
@@ -86,6 +88,8 @@
     "discordBlocked": "Discowd is tempowawiwy bwocked",
     "discordErrorStream": "",
     "domError": "Opewation faiwed (╥﹏╥)",
+    "e2eeDecryptionRequired": "Decwyption wequiwed",
+    "e2eeDecryptionRequiredDetails": "This fiwe is end to end encwypted. A decwyption passphwase is wequiwed.",
     "folderPasswordRequired": "Passwowd is wequiwed to access this fowdew.",
     "forbidden": "*waises paw* You do not have enough permissions to access this resource (▰˘v˘▰)",
     "goBack": "Go back",
@@ -122,6 +126,8 @@
     "rootFolderNoAccess": "Access denied to 'woot' fowdew",
     "serverNoResponse": "Sewvew did not wespond",
     "serviceUnavailable": "Sewvice Unavaiwable *cries*",
+    "e2eePdfTooBig": "This PDF is too big to open (50 MB wimit). Downwoad it instead.",
+    "e2eeZipCannotOpen": "End-to-end encwypted ZIP fiwes can't be opened. Downwoad the fiwe instead.",
     "slaveIsBusy": "Swave device is cuwwentwy busy",
     "slaveRecentlyRejected": "Swave device was wecentwy wejected",
     "timeout": "Wequest timeout",
@@ -208,6 +214,14 @@
     }
   },
   "prompts": {
+    "endToEndEncryption": "End-to-end encwyption",
+    "saveE2eePhrase": "Save decwyption phwase",
+    "saveE2eePhraseWarning": "Pwease save this decwyption phwase. Without it, thewe is no way to wecovew youw fiwes!",
+    "skipE2eePhrase": "Upwoad this batch without end-to-end encwyption",
+    "iSavedE2eePhrase": "I saved this decwyption phwase",
+    "copyE2eePhrase": "Copy phwase",
+    "unlockE2eeFile": "Unwock encwypted fiwe",
+    "e2eePhrase": "Entew decwyption phwase",
     "accessAt": "Accessed at",
     "accountPassword": "Account passwowd",
     "addSubtitle": "Add subtitwe",
@@ -395,6 +409,8 @@
     "video": "Video"
   },
   "settings": {
+    "endToEndEncryption": "End to end encwyption",
+    "e2eeRequiresEncryption": "End to end encwyption wequiwes nowmaw fiwe encwyption",
     "AES_CTR": "AES CTW",
     "ChaCha20": "ChaCha20",
     "addedAt": "Added at",
@@ -492,6 +508,7 @@
     "unit": "Time Unit"
   },
   "toasts": {
+    "e2eeRequiresServiceWorker": "Encwypted fiwes wequiwe the bwowser sewvice wowker",
     "ALotOF429": "Too many discowd wequests!",
     "ALotOF429Explained": "Weducing numbew of concuwwent wequests.",
     "aborting": "Abowting...",

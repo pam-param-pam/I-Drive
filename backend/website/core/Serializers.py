@@ -67,6 +67,18 @@ class AdvancedSerializer(ABC):
         raise NotImplementedError
 
 
+def _e2ee_display_fields(frontend_id, enabled, salt, counter, verifier):
+    result = {"end_to_end_encryption": enabled}
+    if enabled:
+        result["e2ee"] = {
+            "frontend_id": frontend_id,
+            "salt": base64.b64encode(salt).decode(),
+            "counter": base64.b64encode(counter).decode(),
+            "verifier": base64.b64encode(verifier).decode(),
+        }
+    return result
+
+
 class FileSerializer:
     """Format explicit display projections; never load models or hierarchy."""
 
@@ -87,7 +99,8 @@ class FileSerializer:
         (
             _id, name, in_trash, state, parent_id, owner_id, is_locked, lock_from_id, lock_from_name, is_dir,
             type_, size, created_at, last_modified_at, encryption_method, in_trash_since, extension,
-            parent__id, crc, subs_count, has_photo_metadata, has_raw_metadata, thumbnail_id, has_video_metadata, iv, key
+            parent__id, crc, subs_count, has_photo_metadata, has_raw_metadata, thumbnail_id, has_video_metadata, iv, key,
+            frontend_id, end_to_end_encryption, e2ee_salt, e2ee_counter, e2ee_verifier
         ) = tuple_data
 
         key = base64.b64encode(key).decode() if key else None
@@ -113,6 +126,7 @@ class FileSerializer:
             "key": key,
             "crc": crc
         }
+        d.update(_e2ee_display_fields(frontend_id, end_to_end_encryption, e2ee_salt, e2ee_counter, e2ee_verifier))
 
         if is_locked:
             d["lockFrom"] = lock_from_id
@@ -153,7 +167,8 @@ class ShareFileSerializer(FileSerializer):
         (
             _id, name, in_trash, state, parent_id, owner_id, is_locked, lock_from_id, lock_from_name, is_dir,
             type_, size, created_at, last_modified_at, encryption_method, in_trash_since, extension,
-            parent__id, crc, subs_count, has_photo_metadata, has_raw_metadata, thumbnail_id, has_video_metadata, iv, key
+            parent__id, crc, subs_count, has_photo_metadata, has_raw_metadata, thumbnail_id, has_video_metadata, iv, key,
+            frontend_id, end_to_end_encryption, e2ee_salt, e2ee_counter, e2ee_verifier
         ) = tuple_data
 
         key = base64.b64encode(key).decode() if key else None
@@ -178,6 +193,7 @@ class ShareFileSerializer(FileSerializer):
             "iv": iv,
             "key": key,
         }
+        d.update(_e2ee_display_fields(frontend_id, end_to_end_encryption, e2ee_salt, e2ee_counter, e2ee_verifier))
 
         if not hide and not in_trash:
             signed = ""

@@ -38,6 +38,12 @@
             <span v-else class="checkmark-false"></span>
          </p>
 
+         <p v-if="isE2ee !== null">
+            <strong>{{ $t("prompts.endToEndEncryption") }}:</strong>
+            <span v-if="isE2ee" class="checkmark-true"></span>
+            <span v-else class="checkmark-false"></span>
+         </p>
+
          <p v-if="owner">
             <strong>{{ $t("prompts.owner") }}:</strong> {{ owner }}
          </p>
@@ -332,6 +338,10 @@ export default {
             return this.selected[0].encryption_method !== encryptionMethod.NotEncrypted
          }
          return null
+      },
+      isE2ee() {
+         if (this.selectedCount !== 1 || this.selected[0].isDir) return null
+         return this.selected[0].end_to_end_encryption
       },
       type() {
          if (this.selectedCount === 1) {

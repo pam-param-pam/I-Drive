@@ -48,6 +48,8 @@
     "openFile": "Open file",
     "openFolder": "Open folder",
     "previous": "Previous",
+    "proceed": "Proceed",
+    "skip": "Skip",
     "proceedAnyway": "Proceed anyway",
     "reEnable": "Re enable",
     "removeTag": "Remove tag",
@@ -86,6 +88,8 @@
     "discordBlocked": "Discord is temporarily is blocked",
     "discordErrorStream": "Error occurred during streaming. {error} ({code})",
     "domError": "Operation failed",
+    "e2eeDecryptionRequired": "Decryption required",
+    "e2eeDecryptionRequiredDetails": "This file is end to end encrypted. A decryption passphrase is required.",
     "folderPasswordRequired": "Password is required to access this folder.",
     "forbidden": "You do not have enough permissions to access this resource",
     "goBack": "Go back",
@@ -118,6 +122,8 @@
     "serverNoResponse": "Server did not respond",
     "serviceUnavailable": "Service Unavailable",
     "serviceWorkerError": "Service Worker Error",
+    "e2eePdfTooBig": "This PDF is too big to open (50 MB limit). Download it instead.",
+    "e2eeZipCannotOpen": "End-to-end encrypted ZIP files cannot be opened. Download the file instead.",
     "swNoFileConfigDetails": "Failed to find file config. If this error occurs again, disable client side decryption",
     "swNotWorking": "Client side decryption is not working",
     "timeout": "Request timeout",
@@ -253,6 +259,14 @@
     }
   },
   "prompts": {
+    "endToEndEncryption": "End-to-end encryption",
+    "saveE2eePhrase": "Save your decryption phrase",
+    "saveE2eePhraseWarning": "Please save this decryption phrase. Without it, there is no way to recover your files!",
+    "skipE2eePhrase": "Upload this batch without end-to-end encryption",
+    "iSavedE2eePhrase": "I saved this decryption phrase",
+    "copyE2eePhrase": "Copy phrase",
+    "unlockE2eeFile": "Unlock encrypted file",
+    "e2eePhrase": "Enter decryption phrase",
     "abortDownloads": "Abort all downloads",
     "abortUploads": "Abort all uploads",
     "aborting": "Aborting...",
@@ -446,6 +460,8 @@
     "video": "Video"
   },
   "settings": {
+    "endToEndEncryption": "End to end encryption",
+    "e2eeRequiresEncryption": "End to end encryption requires normal file encryption",
     "AES_CTR": "AES CTR",
     "ChaCha20": "ChaCha20",
     "addedAt": "Added at",
@@ -550,6 +566,7 @@
     "unit": "Time Unit"
   },
   "toasts": {
+    "e2eeRequiresServiceWorker": "Encrypted files require the browser service worker",
     "fileAlreadyDownloading": "This file is already downloading...",
     "ALotOF429": "Too many discord requests!",
     "ALotOF429Explained": "Reducing number of concurrent requests.",

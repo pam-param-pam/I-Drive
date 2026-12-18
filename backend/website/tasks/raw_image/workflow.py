@@ -78,6 +78,7 @@ def _claim_raw_image_files():
         File.objects
         .filter(
             type="Raw image",
+            end_to_end_encryption=False,
             thumbnail__isnull=True,
             rawmetadata__isnull=True,
             trashed_at__isnull=True,
@@ -119,6 +120,7 @@ def _claim_raw_image_files():
                     .filter(
                         id=file_id,
                         type="Raw image",
+                        end_to_end_encryption=False,
                         thumbnail__isnull=True,
                         rawmetadata__isnull=True,
                         trashed_at__isnull=True,

@@ -9,7 +9,7 @@ from website.models import File, Folder
 from .resource_facts import FOLDER_FIELDS, build_states, load_ancestors
 
 
-FILE_FIELDS = FOLDER_FIELDS + ("size", "crc", "encryption_method", "key", "iv")
+FILE_FIELDS = FOLDER_FIELDS + ("size", "crc", "encryption_method", "key", "iv", "end_to_end_encryption")
 ALL_FACTS = frozenset(Fact)
 
 

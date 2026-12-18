@@ -48,6 +48,8 @@
     "openFile": "Otwórz plik",
     "openFolder": "Otwórz folder",
     "previous": "Poprzedni",
+    "proceed": "Kontynuuj",
+    "skip": "Pomiń",
     "proceedAnyway": "Zignoruj ostrzeżenie",
     "reEnable": "Spróbuj aktywować",
     "removeTag": "Usuń tag",
@@ -86,6 +88,8 @@
     "discordBlocked": "Discord jest chwilowo zablokowany.",
     "discordErrorStream": "Wystąpił błąd. {error} ({code})",
     "domError": "Operacja nie powiodła się",
+    "e2eeDecryptionRequired": "Wymagane odszyfrowanie",
+    "e2eeDecryptionRequiredDetails": "Ten plik jest zaszyfrowany end to end. Do odszyfrowania wymagana jest fraza.",
     "folderPasswordRequired": "Hasło jest wymagane by odblokować folder.",
     "forbidden": "Nie posiadasz potrzebnych uprawnień.",
     "goBack": "Zabierz mnie stąd",
@@ -118,6 +122,8 @@
     "serverNoResponse": "Serwer nie odpowiedział",
     "serviceUnavailable": "Serwis niedostępny",
     "serviceWorkerError": "Service Worker błąd",
+    "e2eePdfTooBig": "Ten plik PDF jest za duży, aby go otworzyć (limit 50 MB). Pobierz go zamiast tego.",
+    "e2eeZipCannotOpen": "Nie można otworzyć archiwum ZIP zaszyfrowanego end-to-end. Pobierz plik zamiast tego.",
     "swNoFileConfigDetails": "Nie udało sie znaleźć pliku. jeżeli ten błąd sie powtarza, wyłącz dekrypcje po stronie klienta",
     "swNotWorking": "Dekrypcja po stronie klienta sie nie powiodła",
     "timeout": "Przekroczono czas żądania",
@@ -253,6 +259,14 @@
     }
   },
   "prompts": {
+    "endToEndEncryption": "Szyfrowanie end-to-end",
+    "saveE2eePhrase": "Zapisz frazę odszyfrowywania",
+    "saveE2eePhraseWarning": "Zapisz tę frazę odszyfrowywania. Bez niej nie da się odzyskać Twoich plików!",
+    "skipE2eePhrase": "Prześlij tę partię bez szyfrowania end-to-end",
+    "iSavedE2eePhrase": "Zapisałem frazę odszyfrowywania",
+    "copyE2eePhrase": "Kopiuj frazę",
+    "unlockE2eeFile": "Odblokuj zaszyfrowany plik",
+    "e2eePhrase": "Wpisz frazę odszyfrowywania",
     "abortDownloads": "Anuluj pobieranie",
     "abortUploads": "Anuluj przesyłanie",
     "aborting": "Przerywanie...",
@@ -446,6 +460,8 @@
     "video": "Filmy"
   },
   "settings": {
+    "endToEndEncryption": "Szyfrowanie end to end",
+    "e2eeRequiresEncryption": "Szyfrowanie end to end wymaga zwykłego szyfrowania plików",
     "AES_CTR": "AES CTR",
     "ChaCha20": "ChaCha20",
     "addedAt": "Dodane",
@@ -551,6 +567,7 @@
     "unit": "Jednostka czasu"
   },
   "toasts": {
+    "e2eeRequiresServiceWorker": "Zaszyfrowane pliki wymagają service workera przeglądarki",
     "fileAlreadyDownloading": "Ten plik jest już pobierany...",
     "ALotOF429": "Za dużo zapytań do discorda!",
     "ALotOF429Explained": "Nastąpi redukukcja liczbe równoległych requestów.",

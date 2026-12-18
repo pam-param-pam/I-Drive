@@ -21,7 +21,7 @@
                @action="imageFullSize = !imageFullSize"
             />
             <action
-              v-if="headerButtons.showMoments && file?.type === 'Video' && notEmpty"
+              v-if="headerButtons.showMoments && !file?.end_to_end_encryption && file?.type === 'Video' && notEmpty"
                :disabled="disabledMoments"
                :label="$t('buttons.moments')"
                icon="bookmarks"
@@ -44,7 +44,7 @@
             />
             <action
               v-if="headerButtons.download"
-               :disabled="loading || error"
+               :disabled="loading || (error && !e2eePdfTooBig)"
                :label="$t('buttons.download')"
                icon="file_download"
                @action="download"
@@ -58,7 +58,7 @@
          </template>
       </header-bar>
 
-      <loading-spinner v-if="loading" :loading="loading" :show-text="false"/>
+      <loading-spinner v-if="loading || e2eePending" :loading="loading || e2eePending" :show-text="false"/>
 
       <template v-else>
          <div class="preview">
@@ -80,7 +80,7 @@
               v-else-if="previewerType === 'editor'"
               :src="fileSrcUrl"
               :file="file"
-              :readonly="readonly"
+              :readonly="readonly || file?.end_to_end_encryption"
               @previewEvent="onPreviewEvent"
               @error="onPreviewError"
             />
@@ -106,7 +106,7 @@
 
             <PdfPreview
               v-else-if="previewerType === 'pdf'"
-              :src="decryptedFileSrcUrl"
+              :src="file?.end_to_end_encryption ? fileSrcUrl : decryptedFileSrcUrl"
               :file="file"
               @previewEvent="onPreviewEvent"
               @error="onPreviewError"
@@ -130,18 +130,19 @@
                   <i class="material-icons">feedback</i>
                   {{ $t("files.noPreview") }}
                </div>
+               <p v-if="e2eeZip" class="description">{{ $t("errors.e2eeZipCannotOpen") }}</p>
                <div>
-                  <a v-if="file?.type === 'Other' && sizeAllowedForEditor" class="button button--flat" target="_blank" @click="openEditor">
+                  <a v-if="!e2eeZip && file?.type === 'Other' && sizeAllowedForEditor" class="button button--flat" target="_blank" @click="openEditor">
                      <div>
                         <i class="material-icons">edit</i>{{ $t("buttons.openEditor") }}
                      </div>
                   </a>
-                  <a :href="file?.download_url" class="button button--flat" download target="_blank">
+                  <a :href="file?.end_to_end_encryption ? undefined : file?.download_url" class="button button--flat" download target="_blank" @click="file?.end_to_end_encryption ? download() : null">
                      <div>
                         <i class="material-icons">file_download</i>{{ $t("buttons.download") }}
                      </div>
                   </a>
-                  <a :href="fileSrcUrl" class="button button--flat" target="_blank">
+                  <a v-if="!file?.end_to_end_encryption" :href="fileSrcUrl" class="button button--flat" target="_blank">
                      <div>
                         <i class="material-icons">open_in_new</i>{{ $t("buttons.openFile") }}
                      </div>
@@ -183,7 +184,7 @@ import { useMainStore } from "@/stores/mainStore.js"
 import { mapActions, mapState } from "pinia"
 import { defineAsyncComponent } from "vue"
 import Errors from "@/components/Errors.vue"
-import { PreviewEvent } from "@/utils/constants.js"
+import { ClientsideDecryptionMethod, PreviewEvent } from "@/utils/constants.js"
 import VideoPreview from "@/views/preview/displayComponents/VideoPreview.vue"
 import AudioPreview from "@/views/preview/displayComponents/AudioPreview.vue"
 import PdfPreview from "@/views/preview/displayComponents/PdfPreview.vue"
@@ -191,6 +192,8 @@ import ImagePreview from "@/views/preview/displayComponents/ImagePreview.vue"
 import loadingSpinner from "@/components/loadingSpinner.vue"
 import { registerFileConfigsInServiceWorker } from "@/utils/serviceWorkerUtils.js"
 import { smartDownload } from "@/utils/downloadUtils.js"
+import { E2eeDecryptionRequiredError, requestE2eeUnlock } from "@/utils/crypto/e2ee.js"
+import { isE2eeZip } from "@/utils/common.js"
 
 export default {
    name: "CorePreview",
@@ -243,6 +246,7 @@ export default {
    data() {
       return {
          error: null,
+         e2eePending: false,
          fullSize: false,
          showNav: true,
          navTimeout: null,
@@ -271,12 +275,19 @@ export default {
       await this.handleFileChange(true)
    },
    computed: {
-       ...mapState(useMainStore, ["itemsLoading", "sortedItems", "selected", "currentFolder", "currentPrompt", "swActive"]),
+       ...mapState(useMainStore, ["itemsLoading", "sortedItems", "selected", "currentFolder", "currentPrompt", "swActive", "settings"]),
       loading() {
         return this.itemsLoading
       },
+      e2eePdfTooBig() {
+         return this.error?.details === "errors.e2eePdfTooBig"
+      },
+      e2eeZip() {
+         return isE2eeZip(this.file)
+      },
       previewerType() {
          if (!this.file) return null
+         if (this.e2eeZip) return "unknown"
 
          if (this.file.type === "Video" && this.notEmpty) return "video"
 
@@ -352,7 +363,10 @@ export default {
 
       getFileSrcURL(file) {
          if (this.useSW) {
-            return this.swActive ? `/raw-file/${file?.id}` : null
+            if (!this.swActive) return null
+            const backendDecryptNormal = file?.end_to_end_encryption &&
+               this.settings?.clientsideDecryptionMethod === ClientsideDecryptionMethod.NO_DECRYPTION
+            return `/raw-file/${file?.id}${backendDecryptNormal ? "?normalDecryption=server" : ""}`
          }
 
          return file?.download_url
@@ -363,7 +377,24 @@ export default {
          this.updateItem(itemCopy)
       },
       async handleFileChange() {
+         if (this.e2eePending) return
          this.setError(null)
+         if (this.file?.end_to_end_encryption && !this.e2eeZip && !this.error) {
+            const fileToUnlock = this.file
+            this.e2eePending = true
+            try {
+               await requestE2eeUnlock(fileToUnlock)
+            } catch (error) {
+               if (this.file?.id === fileToUnlock.id) {
+                  this.setError(error instanceof E2eeDecryptionRequiredError
+                     ? { code: 423, details: "errors.e2eeDecryptionRequiredDetails" }
+                     : { code: 999, details: error.message || String(error) })
+               }
+            } finally {
+               this.e2eePending = false
+            }
+            if (this.file?.id !== fileToUnlock.id) return this.handleFileChange()
+         }
          if (!this.loading && !this.file) {
             this.setError({code: 404, details: "File not found"})
          }
@@ -379,7 +410,7 @@ export default {
                details: "Media preview with client-side decryption requires a secure browser context. Open the application over HTTPS or use a trusted local origin."
             })
          }
-         if (this.file) {
+         if (this.file && !this.error) {
             this.onPreviewEvent({type: PreviewEvent.OPEN, payload: {}})
          }
          this.setLastFile(this.file)
@@ -438,7 +469,7 @@ export default {
       },
 
       async download() {
-         await smartDownload()
+         await smartDownload({ useSW: this.useSW })
       },
 
       prev() {
@@ -509,7 +540,7 @@ export default {
                img2.src = thumb_url2
             }
 
-            if (this.previewerType === "video" && file1?.download_url) {
+            if (this.previewerType === "video" && file1?.download_url && !file1.end_to_end_encryption) {
                registerFileConfigsInServiceWorker([file1])
                let video_url = this.getFileSrcURL(file1)
                let videoPlayer = document.createElement("video")
@@ -566,6 +597,13 @@ export default {
 }
 </script>
 <style scoped>
+
+.info .description {
+  margin: 0 0 1.5em;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 0.7em;
+  line-height: 1.4;
+}
 
 html body {
   padding-left: 1px !important;

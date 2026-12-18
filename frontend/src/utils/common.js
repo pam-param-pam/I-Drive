@@ -206,6 +206,9 @@ export function resolveItemAction(item) {
    return "preview"
 }
 
+export function isE2eeZip(item) {
+   return item?.end_to_end_encryption && item.extension?.toLowerCase() === ".zip"
+}
 
 export function formatDuration(seconds) {
    if (seconds == null || !Number.isFinite(seconds)) {

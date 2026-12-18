@@ -30,6 +30,8 @@ class ZipByteSource(ByteSource):
         file_count = 0
 
         for entry in dict_files:
+            if entry.get("end_to_end_encryption"):
+                raise BadRequestError("ZIP download does not support end to end encrypted files")
             entries.append(entry)
             file_count += 1
 

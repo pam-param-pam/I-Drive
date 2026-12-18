@@ -26,6 +26,7 @@ export const useMainStore = defineStore("main", {
       prompts: [],
       disabledCreation: false,
       folderPasswords: {},
+      e2eeDecryptionPhrases: [],
       folderEventKeys: {},
       locateItem: null,
       lastFile: null,
@@ -180,6 +181,9 @@ export const useMainStore = defineStore("main", {
          this.folderPasswords = {}
          this.folderEventKeys = {}
       },
+      addE2eeDecryptionPhrase(phrase) {
+         if (phrase && !this.e2eeDecryptionPhrases.includes(phrase)) this.e2eeDecryptionPhrases.push(phrase)
+      },
       setSearchFilters(payload) {
          this.searchFilters = payload
       },
@@ -225,7 +229,8 @@ export const useMainStore = defineStore("main", {
             prompt: value.prompt,
             confirm: value?.confirm,
             props: value?.props,
-            cancel: value?.cancel
+            cancel: value?.cancel,
+            skip: value?.skip
          })
       },
       setToken(value) {

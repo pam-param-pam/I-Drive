@@ -16,6 +16,7 @@ def build_zip_entry_dict(file_row: dict, file_name: str) -> dict:
     result = {
         "isDir": False, "name": file_name, "id": file_row["id"],
         "crc": file_row["crc"], "size": file_row["size"], "encryption_method": file_row["encryption_method"],
+        "end_to_end_encryption": file_row["end_to_end_encryption"],
     }
     if file_row["encryption_method"]:
         result.update(iv=file_row["iv"], key=file_row["key"])

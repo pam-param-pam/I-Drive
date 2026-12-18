@@ -29,7 +29,7 @@ import { mapActions, mapState } from "pinia"
 import Breadcrumbs from "@/components/listing/Breadcrumbs.vue"
 import Errors from "@/components/Errors.vue"
 import FileListing from "@/components/FileListing.vue"
-import { humanTime, resolveItemAction } from "../utils/common.js"
+import { humanTime, isE2eeZip, resolveItemAction } from "../utils/common.js"
 import { useWebSocketStore } from "@/stores/websocketStore.js"
 import { baseWS } from "@/utils/constants.js"
 import { getDownloader } from "@/transfers/downloads/Downloader.js"
@@ -76,7 +76,7 @@ export default {
             download: this.selectedCount > 0,
             info: this.selectedCount > 0,
             openInNewWindow: this.selectedCount === 1,
-            copyShare: this.selectedCount === 1 && !this.selected[0].isDir
+            copyShare: this.selectedCount === 1 && !this.selected[0].isDir && !this.selected[0].end_to_end_encryption
          }
       }
    },
@@ -130,7 +130,12 @@ export default {
                this.setLastFolder(item)
                return { name: "Share", params: { ...this.$route.params, folderId: item.id }}
             case "zip":
-               return {name: "SharePreview", params: { ...this.$route.params, fileId: item.id }}
+               if (isE2eeZip(item)) return { name: "SharePreview", params: { ...this.$route.params, fileId: item.id } }
+               return { name: "ShareZip", params: {
+                  token: this.token,
+                  folderId: this.folderId || "root",
+                  zipFileId: item.id
+               } }
             case "preview":
                return {name: "SharePreview", params: { ...this.$route.params, fileId: item.id }}
          }
@@ -148,7 +153,9 @@ export default {
       },
 
       copyFileShareUrl() {
-         let url = this.selected[0].download_url + "&inline=True"
+         const file = this.selected[0]
+         if (!file || file.end_to_end_encryption) return
+         const url = file.download_url + "&inline=True"
          navigator.clipboard.writeText(url)
          this.$toast.success(this.$t("toasts.linkCopied"))
       },

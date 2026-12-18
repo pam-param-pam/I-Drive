@@ -14,6 +14,7 @@ import { InternetProbe } from "@/transfers/shared/InternetProbe.js"
 import { beforeUnloadEvent } from "@/transfers/shared/helper.js"
 import { uploadState, uploadType } from "@/transfers/upload/constants.js"
 import { useTransferStore } from "@/stores/transferStore.js"
+import { createE2eeFileSecrets, generateDecryptionPhrase } from "@/utils/crypto/e2ee.js"
 
 /*
 FileProcessorWorker
@@ -36,6 +37,9 @@ export class Uploader {
       this.queues = null
 
       this.fileProcessorWorker = null
+      this.fileProcessorMessageChain = Promise.resolve()
+      this.fileProcessorGeneration = 0
+      this.e2eePhrases = new Map()
 
       this.requestProducer = null
       this.uploadPool = null
@@ -88,7 +92,24 @@ export class Uploader {
       }
 
       const proceed = async () => {
-         await this.startUpload(type, folderContext, filesList, res.lockFrom)
+         if (this.mainStore.settings.endToEndEncryption) {
+            if (this.mainStore.settings.encryptionMethod === 0) {
+               showToast("error", "settings.e2eeRequiresEncryption")
+               return
+            }
+            const phrase = await generateDecryptionPhrase()
+            this.mainStore.showHover({
+               prompt: "SaveE2eePhrase",
+               props: { phrase },
+               confirm: () => {
+                  this.mainStore.addE2eeDecryptionPhrase(phrase)
+                  return this.startUpload(type, folderContext, filesList, res.lockFrom, phrase)
+               },
+               skip: () => this.startUpload(type, folderContext, filesList, res.lockFrom)
+            })
+         } else {
+            await this.startUpload(type, folderContext, filesList, res.lockFrom)
+         }
       }
 
       if (await checkFilesSizes(filesList)) {
@@ -101,7 +122,7 @@ export class Uploader {
       }
    }
 
-   async startUpload(type, folderContext, filesList, lockFrom) {
+   async startUpload(type, folderContext, filesList, lockFrom, e2eePhrase = null) {
       this.initRuntimeUpload()
       this.initQueues()
       this.startConsumers()
@@ -111,7 +132,7 @@ export class Uploader {
          this.uploadRuntime.setUploadingState(uploadState.uploading)
       }
 
-      this.processNewFiles(type, folderContext, filesList, lockFrom)
+      this.processNewFiles(type, folderContext, filesList, lockFrom, e2eePhrase)
    }
 
    initRuntimeUpload() {
@@ -225,13 +246,15 @@ export class Uploader {
       this.queues.openAll()
    }
 
-   processNewFiles(typeOfUpload, folderContext, filesList, lockFrom) {
+   processNewFiles(typeOfUpload, folderContext, filesList, lockFrom, e2eePhrase = null) {
       const uploadId = uuidv4()
+      if (e2eePhrase) this.e2eePhrases.set(uploadId, e2eePhrase)
       const encryptionMethod = this.mainStore.settings.encryptionMethod
       const parentPassword = this.mainStore.getFolderPassword(lockFrom)
 
       this.ensureFileProcessorWorker()
 
+      this.uploadRuntime.setFileProcessorDone(false)
       this.uploadRuntime.setPendingWorkerFilesLength(this.uploadRuntime.pendingWorkerFilesLength + filesList.length)
       this.uploadRuntime.updateAllBytesToTransfer(this.calculateTotalBytes(typeOfUpload, filesList))
 
@@ -241,6 +264,7 @@ export class Uploader {
          folderContext,
          filesList,
          uploadId,
+         endToEndEncryption: e2eePhrase !== null,
          encryptionMethod,
          parentPassword,
          lockFrom
@@ -253,39 +277,56 @@ export class Uploader {
       if (this.fileProcessorWorker) return
 
       this.fileProcessorWorker = new Worker(new URL("../../workers/fileProcessorWorker.js", import.meta.url), { type: "module" })
+      const generation = this.fileProcessorGeneration
 
-      this.fileProcessorWorker.onmessage = async event => {
-         const msg = event.data
-         try {
-            if (msg.type === "crash") {
-               console.error("fileProcessorWorker crashed", msg.error)
-               this.uploadRuntime.setUploadingState(uploadState.error)
-               return
-            }
-
-            const { files, done } = msg.data
-
-            if (!done) {
-               this.initQueues()
-               this.startConsumers()
-               this.startProducer()
-            }
-
-            if (files?.length) {
-               for (const file of files) {
-                  this.uploadRuntime.registerFile(file)
-                  this.uploadRuntime.setPendingWorkerFilesLength(this.uploadRuntime.pendingWorkerFilesLength - 1)
-                  await this.queues.fileQueue.put(file)
+      this.fileProcessorWorker.onmessage = event => {
+         this.fileProcessorMessageChain = this.fileProcessorMessageChain.then(async () => {
+            if (generation !== this.fileProcessorGeneration || !this.uploadRuntime || !this.queues) return
+            const msg = event.data
+            try {
+               if (msg.type === "crash") {
+                  console.error("fileProcessorWorker crashed", msg.error)
+                  this.uploadRuntime.setUploadingState(uploadState.error)
+                  return
                }
-            }
 
-            if (done) {
-               this.queues.fileQueue.close()
+               const { files, done } = msg.data
+
+               if (!done) {
+                  this.initQueues()
+                  this.startConsumers()
+                  this.startProducer()
+               }
+
+               if (files?.length) {
+                  for (const file of files) {
+                     this.uploadRuntime.registerFile(file)
+                     if (file.fileObj.endToEndEncryption) {
+                        const phrase = this.e2eePhrases.get(file.fileObj.uploadId)
+                        if (!phrase) throw new Error("Missing E2EE decryption phrase for queued upload")
+                        const secrets = await createE2eeFileSecrets(phrase, file.fileObj.frontendId)
+                        if (generation !== this.fileProcessorGeneration) return
+                        const fileState = this.uploadRuntime.getFileState(file.fileObj.frontendId)
+                        fileState.e2eeKey = secrets.key
+                        fileState.e2eeCounter = secrets.counter
+                        file.fileObj.e2eeMetadata = secrets.metadata
+                     }
+                     this.uploadRuntime.setPendingWorkerFilesLength(this.uploadRuntime.pendingWorkerFilesLength - 1)
+                     await this.queues.fileQueue.put(file)
+                     if (generation !== this.fileProcessorGeneration) return
+                  }
+               }
+
+               if (done) {
+                  this.queues.fileQueue.close()
+                  this.uploadRuntime.setFileProcessorDone(true)
+               }
+            } catch (err) {
+               if (generation !== this.fileProcessorGeneration) return
+               console.error("fileProcessorWorker onmessage crashed", err)
+               this.uploadRuntime.setUploadingState(uploadState.error)
             }
-         } catch (err) {
-            console.error("fileProcessorWorker onmessage crashed", err)
-            this.uploadRuntime.setUploadingState(uploadState.error)
-         }
+         })
       }
    }
 
@@ -373,6 +414,9 @@ export class Uploader {
    }
 
    async cleanup() {
+      this.fileProcessorGeneration++
+      this.fileProcessorMessageChain = Promise.resolve()
+      this.e2eePhrases.clear()
       window.removeEventListener("beforeunload", beforeUnloadEvent) //todo
 
       if (this.uploadPool) {
@@ -401,7 +445,7 @@ export class Uploader {
       }
 
       if (this.fileProcessorWorker) {
-         this.fileProcessorWorker.postMessage({ type: "reset" })
+         this.fileProcessorWorker.terminate()
          this.fileProcessorWorker = null
       }
 
@@ -413,6 +457,9 @@ export class Uploader {
    }
 
    async abortAll() {
+      this.fileProcessorGeneration++
+      this.fileProcessorMessageChain = Promise.resolve()
+      this.e2eePhrases.clear()
       if (this.uploadRuntime.uploadState === uploadState.aborting) return
       this.uploadRuntime.setUploadingState(uploadState.aborting)
       await this.backendFileConsumer.saveFilesIfNeeded()

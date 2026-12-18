@@ -1,3 +1,5 @@
+import base64
+import binascii
 from collections import defaultdict
 from dataclasses import asdict, dataclass
 from typing import Iterable, Type
@@ -41,6 +43,36 @@ from website.services.derived_state_service import change_file_stats, merge_file
 from website.websockets.utils import group_and_send_event, send_event
 from website.auth.permissions.engine import permissions
 from website.queries.resource_loader import ResourceLoader
+
+
+def _parse_e2ee_fields(data: dict, enabled: bool, encryption_method: int) -> dict:
+    metadata = data.get("e2ee")
+    byte_fields = {"e2ee_salt": 16, "e2ee_counter": 16, "e2ee_verifier": 16}
+    if not enabled:
+        if metadata is not None or any(data.get(name) is not None for name in byte_fields):
+            raise BadRequestError("E2EE fields are forbidden on ordinary files")
+        return {}
+    if not isinstance(metadata, dict) or set(metadata) != {"salt", "counter", "verifier"}:
+        raise BadRequestError("E2EE metadata requires salt, counter and verifier")
+    if any(data.get(name) is not None for name in byte_fields):
+        raise BadRequestError("E2EE metadata must be nested")
+    if encryption_method == 0:
+        raise BadRequestError("E2EE requires normal file encryption")
+    if any(data.get(name) not in (None, [], {}) for name in
+           ("thumbnail", "videoMetadata", "rawMetadata", "photoMetadata", "subtitles")):
+        raise BadRequestError("E2EE files cannot contain derived metadata")
+
+    result = {}
+    for name, length in byte_fields.items():
+        value = validate_key(metadata, name.removeprefix("e2ee_"), str)
+        try:
+            decoded = base64.b64decode(value, validate=True)
+        except (ValueError, binascii.Error) as exception:
+            raise BadRequestError(f"Invalid {name}") from exception
+        if len(decoded) != length:
+            raise BadRequestError(f"Invalid {name} length")
+        result[name] = decoded
+    return result
 
 
 @dataclass(frozen=True)
@@ -300,6 +332,8 @@ def _create_fragment(file_obj: File, data: dict) -> Fragment:
 
 
 def _subtitle_values(file_obj: File, data: dict, resolver: AttachmentResolver | None = None) -> dict:
+    if file_obj.end_to_end_encryption:
+        raise BadRequestError("E2EE files cannot have subtitles")
     if file_obj.type != "Video":
         raise BadRequestError(f"Subtitles are not allowed for file type: {file_obj.type}")
 
@@ -424,6 +458,8 @@ class FileService:
             namespace_lock_service.lock_owner_scope_shared(owner_id)
             locked = lock_files_with_parents(owner_id, [file_id])
             file_obj = locked.files[str(file_id)]
+            if file_obj.end_to_end_encryption:
+                raise BadRequestError("E2EE files cannot have RAW extraction metadata")
             claim = RawExtractionClaim.objects.select_for_update().filter(file_id=file_id).first()
             if claim is None or claim.attempts != claim_attempts:
                 return False
@@ -467,7 +503,7 @@ class FileService:
                fragments: list[dict], key_b64: str | None = None, iv_b64: str | None = None, created_at=None, thumbnail: dict | None = None,
                video_metadata: dict | None = None, raw_metadata: dict | None = None, photo_metadata: dict | None = None,
                subtitles: list[dict] | None = None, credentials: CredentialSet | None = None,
-               attachment_resolver: AttachmentResolver | None = None) -> FileCreateResult:
+               attachment_resolver: AttachmentResolver | None = None, e2ee_fields: dict | None = None) -> FileCreateResult:
         """Create the file and its metadata in one transaction, updating ancestor totals.
 
         An existing frontend ID owned by the caller returns its file without creating another.
@@ -517,6 +553,8 @@ class FileService:
                 crc=crc,
                 key=key,
                 iv=iv,
+                end_to_end_encryption=e2ee_fields is not None,
+                **(e2ee_fields or {}),
             )
             if created_at is not None:
                 File.objects.filter(id=file_obj.id).update(created_at=created_at)
@@ -594,10 +632,12 @@ class FileService:
         size = validate_key(data, "size", int, checks=[NotNegative])
         frontend_id = validate_key(data, "frontend_id", str, checks=[MaxLength(40), NotEmpty])
         encryption_method = validate_key(data, "encryption_method", int, checks=[MaxLength(1)])
+        end_to_end_encryption = validate_key(data, "end_to_end_encryption", bool, default=False)
         crc = validate_key(data, "crc", int, checks=[MaxLength(10), NotNegative])
         fragments = validate_key(data, "fragments", list)
         key_b64 = validate_key(data, "key", str, default=None)
         iv_b64 = validate_key(data, "iv", str, default=None)
+        e2ee_fields = _parse_e2ee_fields(data, end_to_end_encryption, encryption_method)
         validate_crc(size, crc)
 
         result = FileService.create(
@@ -619,6 +659,7 @@ class FileService:
             subtitles=validate_key(data, "subtitles", list, default=[]),
             credentials=credentials,
             attachment_resolver=attachment_resolver,
+            e2ee_fields=e2ee_fields if end_to_end_encryption else None,
         )
         if not result.created:
             return None
@@ -667,6 +708,8 @@ class FileService:
 
         with transaction.atomic():
             locked, file_obj = _authorize_file(principal, file_id, ResourceAction.EDIT_CONTENT, credentials)
+            if file_obj.end_to_end_encryption:
+                raise BadRequestError("Editing E2EE file content is not supported")
             check_if_bots_exists(owner_id)
             if file_obj.type not in ("Text", "Code", "Database", "Other"):
                 raise BadRequestError("You can only edit text files!")
@@ -853,6 +896,8 @@ class FileService:
         position = validate_value(position, int, checks=[NotNegative])
         with transaction.atomic():
             _, file_obj = _authorize_file(principal, file_id, ResourceAction.EDIT_METADATA, credentials)
+            if file_obj.end_to_end_encryption:
+                raise BadRequestError("E2EE files cannot have media positions")
             media_position, _ = MediaPosition.objects.update_or_create(file_id=file_obj.id, defaults={"timestamp": position})
             bump_file_resources([file_obj.id])
             bump_folder_listings([file_obj.parent_id])
@@ -890,6 +935,8 @@ class FileService:
         owner_id = principal.user_id
         with transaction.atomic():
             _, file_obj = _authorize_file(principal, file_id, ResourceAction.EDIT_METADATA, credentials)
+            if file_obj.end_to_end_encryption:
+                raise BadRequestError("E2EE files cannot have moments")
             if file_obj.type != "Video":
                 raise BadRequestError("Moments are only allowed for video files")
             values = _attachment_identity(owner_id, data)
@@ -918,6 +965,8 @@ class FileService:
     def create_subtitle(principal: UserPrincipal, file_id: str, data: dict, credentials: CredentialSet | None = None) -> Subtitle:
         with transaction.atomic():
             _, file_obj = _authorize_file(principal, file_id, ResourceAction.EDIT_METADATA, credentials)
+            if file_obj.end_to_end_encryption:
+                raise BadRequestError("E2EE files cannot have subtitles")
             subtitle = _create_subtitle(file_obj, data, upload_generated=False)
             bump_file_resources([file_obj.id])
             bump_folder_listings([file_obj.parent_id])

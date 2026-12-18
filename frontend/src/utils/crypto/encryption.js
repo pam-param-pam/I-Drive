@@ -49,8 +49,9 @@ export async function encryptWithAesCtr(file, base64Key, base64IV, bytesToSkip) 
    let iv = base64ToUint8Array(base64IV)
 
    iv = incrementIV(iv, bytesToSkip)
+   const counterOffset = bytesToSkip % 16
 
-   let algorithm = { name: "AES-CTR", counter: iv, length: 64 }
+   let algorithm = { name: "AES-CTR", counter: iv, length: 128 }
    let cryptoKey = await crypto.subtle.importKey(
       "raw",
       key,
@@ -60,13 +61,18 @@ export async function encryptWithAesCtr(file, base64Key, base64IV, bytesToSkip) 
    )
 
    let arrayBuffer = await file.arrayBuffer()
+   if (counterOffset) {
+      const padded = new Uint8Array(counterOffset + arrayBuffer.byteLength)
+      padded.set(new Uint8Array(arrayBuffer), counterOffset)
+      arrayBuffer = padded.buffer
+   }
    let encryptedArrayBuffer = await crypto.subtle.encrypt(
       algorithm,
       cryptoKey,
       arrayBuffer
    )
 
-   return new Blob([new Uint8Array(encryptedArrayBuffer)])
+   return new Blob([new Uint8Array(encryptedArrayBuffer).slice(counterOffset)])
 }
 
 
@@ -77,11 +83,16 @@ export async function encryptWithChaCha20(file, base64Key, base64IV, bytesToSkip
 
    let counter = calculateCounter(bytesToSkip)
    let arrayBuffer = await file.arrayBuffer()
+   const counterOffset = bytesToSkip % 64
+   if (counterOffset) {
+      const padded = new Uint8Array(counterOffset + arrayBuffer.byteLength)
+      padded.set(new Uint8Array(arrayBuffer), counterOffset)
+      arrayBuffer = padded.buffer
+   }
 
    let encryptedData = new JSChaCha20(key, iv, counter).encrypt(new Uint8Array(arrayBuffer))
 
-
-   return new Blob([new Uint8Array(encryptedData)])
+   return new Blob([new Uint8Array(encryptedData).slice(counterOffset)])
 }
 
 
@@ -96,22 +107,13 @@ function incrementIV(iv, bytesToSkip) {
    // Calculate how many blocks have been processed
    let blocksProcessed = Math.floor(bytesToSkip / 16)
 
-   // Extract current counter from the last 4 bytes
-   let counter = (
-      (ivArray[12] << 24) |
-      (ivArray[13] << 16) |
-      (ivArray[14] << 8) |
-      ivArray[15]
-   ) >>> 0 // Ensure it's treated as unsigned
-
-   // Increment the counter by the number of blocks processed
-   counter = (counter + blocksProcessed) >>> 0 // Ensure overflow wraps around
-
-   // Update the last 4 bytes in the array with the new counter
-   ivArray[12] = (counter >>> 24) & 0xff
-   ivArray[13] = (counter >>> 16) & 0xff
-   ivArray[14] = (counter >>> 8) & 0xff
-   ivArray[15] = counter & 0xff
+   let carry = BigInt(blocksProcessed)
+   for (let i = 15; i >= 0 && carry; i--) {
+      const sum = BigInt(ivArray[i]) + (carry & 255n)
+      ivArray[i] = Number(sum & 255n)
+      carry = (carry >> 8n) + (sum >> 8n)
+   }
+   if (carry) throw new Error("AES CTR counter overflow")
 
    return ivArray
 
