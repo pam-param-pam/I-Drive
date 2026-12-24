@@ -17,7 +17,7 @@ from rest_framework.exceptions import Throttled
 
 from website.auth.permissions import require_two_factor
 from website.constants import cache
-from website.core.errors import BadRequestError, ResourcePermissionError, TwoFactorRequiredError, InvalidTwoFactorCodeError
+from website.core.errors import BadRequestError, ResourcePermissionError, TwoFactorConfigurationError, TwoFactorRequiredError, InvalidTwoFactorCodeError
 from website.models import UserPerms, UserTwoFactor, TwoFactorRecoveryCode
 from website.models.other_models import NotificationKind, NotificationType
 from website.services import user_service
@@ -49,7 +49,7 @@ def _decrypt_secret(value):
     try:
         return _fernet().decrypt(bytes(value)).decode()
     except (InvalidToken, ValueError, TypeError) as exc:
-        raise ResourcePermissionError("Two-factor configuration is invalid") from exc
+        raise TwoFactorConfigurationError("Two-factor configuration is invalid") from exc
 
 
 def _new_secret():

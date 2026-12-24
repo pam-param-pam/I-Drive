@@ -15,6 +15,9 @@ class ResourceNotFoundError(IDriveException):
 class ResourcePermissionError(IDriveException):
     """Raised when user has not enough privilege to access a resource"""
 
+class TwoFactorConfigurationError(IDriveException):
+    """Raised when the stored two-factor secret cannot be decrypted."""
+
 class BadRequestError(IDriveException):
     """Raised when user's request has some bad/missing data in it"""
 

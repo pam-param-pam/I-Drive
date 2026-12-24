@@ -127,6 +127,7 @@ export default {
       async confirmEnrollment() {
          if (this.code.length !== 6) return
          this.busy = true
+         const toastId = this.$toast.info(this.$t("settings.twoFactor.confirmingToast"), { timeout: null })
          try {
             const response = await confirmTwoFactorEnrollment({ code: this.code })
             this.enrollment = null
@@ -134,7 +135,13 @@ export default {
             this.$emit("update:enabled", true)
             this.currentPassword = ""
             this.recoveryCodes = response.recovery_codes || []
-            this.$toast.success(this.$t("settings.twoFactor.enabledToast"))
+            this.$toast.update(toastId, {
+               content: this.$t("settings.twoFactor.enabledToast"),
+               options: { type: "success", timeout: 3000 }
+            }, true)
+         } catch (error) {
+            this.$toast.dismiss(toastId)
+            throw error
          } finally {
             this.busy = false
          }
