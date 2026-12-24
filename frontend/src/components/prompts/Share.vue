@@ -27,7 +27,7 @@
                            :title="$t('buttons.copyToClipboard')"
                            class="action copy-clipboard"
                         >
-                           <i class="material-icons">content_paste</i>
+                           <i class="material-icons">content_copy</i>
                         </button>
                      </td>
                      <td class="small">

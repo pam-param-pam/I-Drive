@@ -11,54 +11,6 @@
          />
          <title></title>
          <template #actions>
-            <template v-if="!isMobile()">
-               <action
-                  v-if="headerButtons.locate"
-                  :label="$t('buttons.locate')"
-                  icon="location_on"
-                  @action="onLocateItem"
-               />
-               <action
-                  v-if="headerButtons.share"
-                  :label="$t('buttons.share')"
-                  icon="share"
-                  show="share"
-               />
-               <action
-                  v-if="headerButtons.modify"
-                  :label="$t('buttons.rename')"
-                  icon="mode_edit"
-                  show="rename"
-               />
-               <action
-                  v-if="headerButtons.move"
-                  id="move-button"
-                  :label="$t('buttons.moveFile')"
-                  icon="forward"
-                  show="move"
-               />
-               <action
-                  v-if="headerButtons.moveToTrash"
-                  id="moveToTrash-button"
-                  :label="$t('buttons.moveToTrash')"
-                  icon="delete"
-                  show="moveToTrash"
-               />
-               <action
-                  v-if="headerButtons.restore"
-                  :label="$t('buttons.restoreFromTrash')"
-                  icon="restore"
-                  show="restoreFromTrash"
-               />
-               <action
-                  v-if="headerButtons.delete"
-                  id="delete-button"
-                  :counter="selectedCount"
-                  :label="$t('buttons.delete')"
-                  icon="delete_forever"
-                  show="delete"
-               />
-            </template>
             <action
               v-if="headerButtons.deleteAll"
               id="delete-button"
@@ -66,20 +18,6 @@
               :label="$t('buttons.deleteAll')"
               icon="delete_forever"
               @action="$emit('deleteAll')"
-            />
-            <action
-               v-if="headerButtons.lock"
-               :label="$t('buttons.lockFolder')"
-               icon="lock"
-               show="editFolderPassword"
-            />
-            <action
-               v-if="headerButtons.download"
-               buttonId="download"
-               :counter="selectedCount"
-               :label="$t('buttons.download')"
-               icon="file_download"
-               @action="$emit('download')"
             />
             <action
                v-if="headerButtons.upload"
@@ -90,7 +28,7 @@
             />
             <action :icon="viewIcon" :label="$t('buttons.switchView')" @action="switchView" />
             <action
-               v-if="headerButtons.info"
+               v-if="headerButtons.info && selectedCount === 0"
                :disabled="!this.currentFolder"
                :label="$t('buttons.info')"
                icon="info"
@@ -224,6 +162,10 @@
             :pos="contextMenuState.pos"
             :show="contextMenuState.visible"
          >
+            <div v-if="selectedCount > 1" class="context-menu-selection">
+               <span class="context-menu-selection-count">{{ selectedCount }}</span>
+               <span>{{ $t("files.selectedItemsLabel") }}</span>
+            </div>
             <action
                v-if="headerButtons.locate"
                :label="$t('buttons.locate')"

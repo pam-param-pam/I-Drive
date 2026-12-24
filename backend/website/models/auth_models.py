@@ -11,12 +11,24 @@ from django.utils import timezone
 from shortuuidfield import ShortUUIDField
 
 
+class DeviceLoginMethod(models.TextChoices):
+    PASSWORD = "password", "Password"
+    QR = "qr", "QR code"
+
+
 class PerDeviceTokenManager(models.Manager):
     def _hash(self, raw_token: str) -> str:
         return hashlib.sha256(raw_token.encode()).hexdigest()
 
     def create_token(self, user, device_name: str, device_id: str, expires: datetime.timedelta, ip_address: str, user_agent: str,
-                     device_type: str, country: str | None = None, city: str | None = None):
+                     device_type: str, country: str | None = None, city: str | None = None,
+                     login_method: DeviceLoginMethod = DeviceLoginMethod.PASSWORD,
+                     is_temporary: bool = False):
+        if login_method not in (
+            PerDeviceToken.LoginMethod.PASSWORD,
+            PerDeviceToken.LoginMethod.QR,
+        ):
+            raise ValueError("Invalid token login method")
         raw = secrets.token_urlsafe(32)
         hashed = self._hash(raw)
         expires_at = timezone.now() + expires if expires else None
@@ -30,7 +42,9 @@ class PerDeviceTokenManager(models.Manager):
             user_agent=user_agent,
             country=country,
             city=city,
-            device_type=device_type
+            device_type=device_type,
+            is_temporary=is_temporary,
+            login_method=login_method,
         )
         return raw, instance
 
@@ -58,6 +72,8 @@ class PerDeviceTokenManager(models.Manager):
 
 
 class PerDeviceToken(models.Model):
+    LoginMethod = DeviceLoginMethod
+
     user = models.ForeignKey(get_user_model(), on_delete=models.CASCADE, related_name='device_tokens')
     token_hash = models.CharField(max_length=64, db_index=True)
     device_name = models.CharField(max_length=50)
@@ -65,6 +81,8 @@ class PerDeviceToken(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     last_used_at = models.DateTimeField(null=True)
     expires_at = models.DateTimeField()
+    is_temporary = models.BooleanField(default=False)
+    login_method = models.CharField(max_length=20, choices=LoginMethod.choices, default=LoginMethod.PASSWORD)
     ip_address = models.GenericIPAddressField()
     user_agent = models.TextField()
     country = models.CharField(max_length=50, null=True)
@@ -117,3 +135,22 @@ class PerDeviceToken(models.Model):
 
     def __str__(self):
         return f"Token for {self.device_name} for user {self.user}"
+
+
+class UserTwoFactor(models.Model):
+    user = models.OneToOneField(get_user_model(), on_delete=models.CASCADE, related_name="two_factor")
+    enabled = models.BooleanField(default=False)
+    secret_encrypted = models.BinaryField(null=True, blank=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    last_used_time_step = models.BigIntegerField(null=True, blank=True)
+    enrollment_expires_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class TwoFactorRecoveryCode(models.Model):
+    user = models.ForeignKey(get_user_model(), on_delete=models.CASCADE, related_name="two_factor_recovery_codes")
+    code_hash = models.CharField(max_length=256)
+    code_lookup = models.CharField(max_length=64, null=True, blank=True, db_index=True)
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)

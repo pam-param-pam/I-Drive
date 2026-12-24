@@ -16,6 +16,7 @@ class ResourceAction(StrEnum):
     READ_FILTER = "read_filter"
     READ_TRASH = "read_trash"
     CREATE_CHILD = "create_child"
+    CREATE_FOLDER = "create_folder"
     EDIT_CONTENT = "edit_content"
     EDIT_METADATA = "edit_metadata"
     RENAME = "rename"
@@ -207,6 +208,14 @@ POLICIES = MappingProxyType({
         selection_checks=(checks.same_parent_if_selected,),
     ),
     ResourceAction.CREATE_CHILD: Policy(
+        loader=load.user_resources_loader,
+        items=VISIBLE_RULES,
+        capabilities=("create",),
+        resource_types={"folder"},
+        credential_check=checks.lock_challenge,
+        selection_checks=(checks.same_parent_if_selected,),
+    ),
+    ResourceAction.CREATE_FOLDER: Policy(
         loader=load.user_resources_loader,
         items=VISIBLE_RULES,
         capabilities=("create",),

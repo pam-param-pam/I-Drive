@@ -1,4 +1,4 @@
-from .auth_models import PerDeviceToken
+from .auth_models import PerDeviceToken, UserTwoFactor, TwoFactorRecoveryCode
 from .discord_models import Channel, Webhook, Bot
 from .file_models import File, Fragment
 from .file_related_models import (Tag, Moment, Subtitle, Thumbnail, SubtitleTrack, AudioTrack, VideoTrack, MediaPosition, VideoMetadata, VideoMetadataTrackMixin)

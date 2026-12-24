@@ -8,7 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from website.auth.permissions import PrincipalFactory, ResourceAction, ResourceType, extract_resource_credentials
 from website.auth.throttle import defaultAuthUserThrottle, DiscordSettingsThrottle
 from website.config import MAX_FOLDER_DEPTH
-from website.constants import FILE_TYPES, EncryptionMethod, MAX_DISCORD_MESSAGE_SIZE, MAX_ATTACHMENTS_PER_MESSAGE, EXTENSION_TO_FILE_TYPE
+from website.constants import FILE_TYPES, EncryptionMethod, MAX_DISCORD_MESSAGE_SIZE, MAX_ATTACHMENTS_PER_MESSAGE, EXTENSION_TO_FILE_TYPE, MAX_CONCURRENT_UPLOAD_REQUESTS
 from website.core.Serializers import WebhookSerializer, BotSerializer, NotificationSerializer
 from website.core.converters import param_to_bool
 from website.core.errors import RootFolderError
@@ -17,6 +17,7 @@ from website.models import Channel, Folder, UserSettings, UserPerms, DiscordSett
 from website.models.other_models import Notification, NotificationType
 from website.queries.builders import build_discord_settings
 from website.services import user_service
+from website.services.two_factor_service import is_enabled
 from website.auth.permissions.engine import permissions
 
 
@@ -61,21 +62,27 @@ def users_me(request):
     except (Folder.DoesNotExist, Folder.MultipleObjectsReturned):
         raise RootFolderError("Root folder error.")
 
+    upload_requests = settings.concurrent_upload_requests
+    if not 1 <= upload_requests <= MAX_CONCURRENT_UPLOAD_REQUESTS:
+        upload_requests = UserSettings._meta.get_field("concurrent_upload_requests").get_default()
     encryptionMethod = EncryptionMethod(settings.encryption_method)
     unread_notifications = Notification.objects.filter(owner=request.user, is_deleted=False, is_read=False).exclude(type=NotificationType.INFO).count()
 
-    response = {"user": {"name": user.username, "root": root.id, "maxDiscordMessageSize": MAX_DISCORD_MESSAGE_SIZE,
-                         "maxAttachmentsPerMessage": MAX_ATTACHMENTS_PER_MESSAGE, "unreadNotifications": unread_notifications,
-                         "autoSetupComplete": discord.auto_setup_complete, "isStaff": user.is_superuser},
+    response = {"user": {"name": user.username, "root": root.id, "unreadNotifications": unread_notifications,
+                         "autoSetupComplete": discord.auto_setup_complete, "isStaff": user.is_superuser,
+                         "twoFactorEnabled": is_enabled(user)},
                 "perms": {"admin": perms.admin, "create": perms.create, "lock": perms.lock, "modify": perms.modify,
                           "delete": perms.delete, "share": perms.share, "download": perms.download, "resetLock": perms.reset_lock},
                 "settings": {"locale": settings.locale, "hideLockedFolders": settings.hide_locked_folders, "dateFormat": settings.date_format,
                              "theme": settings.theme, "viewMode": settings.view_mode, "sortingBy": settings.sorting_by, "sortByAsc": settings.sort_by_asc,
-                             "subfoldersInShares": settings.subfolders_in_shares, "concurrentUploadRequests": settings.concurrent_upload_requests,
+                             "subfoldersInShares": settings.subfolders_in_shares, "concurrentUploadRequests": upload_requests,
                              "encryptionMethod": encryptionMethod.value, "endToEndEncryption": settings.end_to_end_encryption, "keepCreationTimestamp": settings.keep_creation_timestamp, "popupPreview": settings.popup_preview,
                              "itemInfoShortcut": settings.item_info_shortcut, "clientsideDecryptionMethod": settings.clientside_decryption_method
                              },
-                "config": {"extensions": EXTENSION_TO_FILE_TYPE, "maxFolderDepth": MAX_FOLDER_DEPTH}
+                "config": {"extensions": EXTENSION_TO_FILE_TYPE, "maxFolderDepth": MAX_FOLDER_DEPTH,
+                           "maxDiscordMessageSize": MAX_DISCORD_MESSAGE_SIZE,
+                           "maxConcurrentUploadRequests": MAX_CONCURRENT_UPLOAD_REQUESTS,
+                           "maxAttachmentsPerMessage": MAX_ATTACHMENTS_PER_MESSAGE}
                 }
 
     return JsonResponse(response, safe=False, status=200)

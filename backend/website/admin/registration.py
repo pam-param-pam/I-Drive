@@ -9,7 +9,7 @@ from website.constants import API_BASE_URL, EncryptionMethod
 from website.config import MAX_FOLDER_DEPTH
 from website.core.crypto.signer import sign_resource
 from website.core.errors import DiscordError
-from website.models import Fragment, Folder, File, UserSettings, UserPerms, ShareableLink, Thumbnail, UserZIP, MediaPosition, Tag, Webhook, Bot, DiscordSettings, Moment, \
+from website.models import Fragment, Folder, File, UserSettings, UserPerms, UserTwoFactor, TwoFactorRecoveryCode, ShareableLink, Thumbnail, UserZIP, MediaPosition, Tag, Webhook, Bot, DiscordSettings, Moment, \
     VideoMetadata, VideoTrack, AudioTrack, SubtitleTrack, Subtitle, Channel, ShareAccess, PerDeviceToken, ShareAccessEvent
 from website.models.delete_models import DeletionJob
 from website.models.namespace_models import (
@@ -29,8 +29,37 @@ from .base import IDriveHistoryAdmin, IDriveModelAdmin
 admin.site.index_template = "admin/idrive_index.html"
 
 admin.site.register(UserSettings, IDriveHistoryAdmin)
-admin.site.register(UserPerms, IDriveHistoryAdmin)
 admin.site.register(DiscordSettings, IDriveHistoryAdmin)
+
+
+@admin.register(UserPerms)
+class UserPermsAdmin(IDriveHistoryAdmin):
+    """Allow administrators to change account permissions, but not reassign the owner."""
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_staff
+
+    def get_readonly_fields(self, request, obj=None):
+        return ("user",)
+
+
+@admin.register(UserTwoFactor)
+class UserTwoFactorAdmin(IDriveModelAdmin):
+    list_display = ("user", "enabled", "confirmed_at", "updated_at")
+    list_filter = ("enabled",)
+    search_fields = ("user__username",)
+    list_select_related = ("user",)
+    exclude = ("secret_encrypted",)
+
+
+@admin.register(TwoFactorRecoveryCode)
+class TwoFactorRecoveryCodeAdmin(IDriveModelAdmin):
+    list_display = ("user", "used_at", "created_at")
+    list_filter = ("used_at",)
+    search_fields = ("user__username",)
+    list_select_related = ("user",)
+    exclude = ("code_hash", "code_lookup")
+
 
 admin.site.register(VideoTrack, IDriveModelAdmin)
 admin.site.register(AudioTrack, IDriveModelAdmin)
@@ -512,4 +541,4 @@ class DeletionJobAdmin(IDriveModelAdmin):
 
 @admin.register(PerDeviceToken)
 class PerDeviceTokenAdmin(IDriveModelAdmin):
-    list_display = ['user', 'device_type', 'last_used_at', 'country', 'city']
+    list_display = ['user', 'device_type', 'login_method', 'is_temporary', 'last_used_at', 'country', 'city']

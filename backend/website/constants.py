@@ -9,6 +9,7 @@ DISCORD_BASE_URL = "https://discord.com/api/v10"
 
 # Max attachments in 1 message in discord
 MAX_ATTACHMENTS_PER_MESSAGE = 10
+MAX_CONCURRENT_UPLOAD_REQUESTS = 16
 
 # Max size of 1 discord message
 MAX_DISCORD_MESSAGE_SIZE = 20 * 1023 * 1024

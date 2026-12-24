@@ -72,4 +72,25 @@ export default {
   display: flex;
   align-items: center;
 }
+
+.context-menu-selection {
+  padding: 0.65em 0.9em 0.5em;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.2);
+  color: var(--textSecondary);
+  font-size: 0.8em;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.context-menu-selection-count {
+  min-width: 1.8em;
+  padding: 0.15em 0.45em;
+  border-radius: 0.6em;
+  background: var(--blue);
+  color: white;
+  text-align: center;
+  font-weight: 700;
+}
 </style>

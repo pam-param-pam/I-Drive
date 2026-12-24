@@ -36,6 +36,7 @@
     "logoutAllDevices": "Wyloguj wszystkie urządzenia",
     "markAllRead": "Oznacz wszystkie jako przeczytane",
     "markUnread": "Oznacz jako nieprzeczytane",
+    "multiSelect": "Zaznacz wiele",
     "moments": "Momenty",
     "more": "Więcej",
     "move": "Przenieś",
@@ -95,6 +96,9 @@
     "goBack": "Zabierz mnie stąd",
     "integrityError": "Błąd spójności danych!",
     "internal": "Pojawił się poważny problem.",
+    "invalidCredentials": "Błędne dane logowania",
+    "usernameTakenError": "Nazwa użytkownika już zajęta",
+    "invalidTwoFactorCode": "Nieprawidłowy kod uwierzytelniający",
     "invalidMove": "Błedne przeniesienie folderu",
     "missingOrIncorrectResourcePassword": "Niepoprawne hasło do zasobu",
     "nginxError": "Błąd nginx",
@@ -149,6 +153,7 @@
     "noPreview": "Podgląd nie jest dostępny dla tego pliku",
     "searchItemsFound": "Znaleziono {amount} plików/folderów",
     "selected": "Wybrano {amount} itemów",
+    "selectedItemsLabel": "elementów zaznaczonych",
     "size": "Rozmiar",
     "sortByCreated": "Sortuj wg. daty stworzenia",
     "sortByName": "Sortuj wg. nazwy",
@@ -190,6 +195,7 @@
     "loginInstead": "Mam już konto",
     "loginNormally": "Zaloguj za pomocą hasła",
     "loginWithQrCode": "Zaloguj za pomocą QR kodu",
+    "keepMeLoggedIn": "Pozostaw nowe urządzenie zalogowane",
     "notAllowed": "Nie jesteś uprawniony by utworzyć konto",
     "password": "Hasło",
     "passwordConfirm": "Potwierdzenie hasła",
@@ -202,9 +208,14 @@
     "unknownError": "Nieznany błąd",
     "username": "Nazwa użytkownika",
     "usernameTaken": "Nazwa użytkownika już zajęta",
-    "wrongCredentials": "Błędne dane logowania"
+    "wrongCredentials": "Błędne dane logowania",
+    "twoFactorCode": "Kod uwierzytelniający",
+    "verifyTwoFactor": "Zweryfikuj",
+    "invalidTwoFactorCode": "Nieprawidłowy kod uwierzytelniający"
   },
   "notifications": {
+    "accountPasswordChangedTitle": "Hasło konta zostało zmienione",
+    "accountPasswordChangedMessage": "Hasło do Twojego konta zostało niedawno zmienione.",
     "account_password_changed": {
       "title": "Hasło konta zostało zmienione",
       "message": "Hasło do Twojego konta zostało niedawno zmienione"
@@ -241,12 +252,18 @@
       "title": "Zmieniono blokadę folderu",
       "message": "Status blokady folderu został zmieniony"
     },
+    "twoFactorEnabledTitle": "Włączono uwierzytelnianie dwuskładnikowe",
+    "twoFactorEnabledMessage": "Uwierzytelnianie dwuskładnikowe zostało włączone dla Twojego konta.",
+    "twoFactorDisabledTitle": "Wyłączono uwierzytelnianie dwuskładnikowe",
+    "twoFactorDisabledMessage": "Uwierzytelnianie dwuskładnikowe zostało wyłączone dla Twojego konta.",
     "fields": {
       "city": "Miasto",
       "country": "Kraj",
       "device_id": "ID urządzenia",
       "device_name": "Urządzenie",
       "device_type": "Typ urządzenia",
+      "is_temporary": "Logowanie tymczasowe",
+      "login_method": "Metoda logowania",
       "folder_id": "ID folderu",
       "ip_address": "Adres IP",
       "status": "Status",
@@ -256,9 +273,18 @@
       "status_code": "Kod odpowiedzie",
       "discord_code": "Kod discorda",
       "days_till_delete": "Dni do usunięcia"
+    },
+    "values": { "yes": "Tak", "no": "Nie" },
+    "loginMethods": {
+      "password": "Hasło",
+      "temporary_qr": "Tymczasowy kod QR",
+      "qr": "Kod QR"
     }
   },
   "prompts": {
+    "twoFactorRequired": "Wymagane uwierzytelnianie dwuskładnikowe",
+    "twoFactorActionRequired": "Wpisz kod uwierzytelniający lub kod odzyskiwania, aby kontynuować.",
+    "qrApprovalFailed": "Nie udało się zatwierdzić logowania QR. Sesja mogła wygasnąć.",
     "endToEndEncryption": "Szyfrowanie end-to-end",
     "saveE2eePhrase": "Zapisz frazę odszyfrowywania",
     "saveE2eePhraseWarning": "Zapisz tę frazę odszyfrowywania. Bez niej nie da się odzyskać Twoich plików!",
@@ -375,6 +401,7 @@
     "noInternet": "Brak internetu...",
     "noNotifications": "Brak powiadomień",
     "noShareVisits": "Nikt jeszcze nie odwiedził tego linku",
+    "noVisitEvents": "Brak zdarzeń odwiedzin",
     "notFoundWithThatQuery": "Nic nie znaleziono",
     "notifications": "Powiadomienia",
     "notificationsWillAppearHere": "Jesteś na bieżąco",
@@ -388,6 +415,7 @@
     "orderBySize": "Rozmiarze",
     "owner": "Właściciel",
     "pausedFilesUpload": "Zatrzymany przesył {amount} plików",
+    "pausedFilesDownload": "Wstrzymano pobieranie {amount} plików",
     "pausingFilesUpload": "Zatrzymywaie...",
     "permanent": "Na zawsze",
     "property": "Właściwość plików",
@@ -477,7 +505,7 @@
     "city": "Miasto",
     "clientSideDecryption": "Dekrypcja po stronie klienta",
     "concurrentUploadRequests": "Ilość równoległych requestów z uploadem plików",
-    "concurrentUploadRequestsIsNegative": "Ilość równoległych requestów z uploadem plików musi być większa od 0",
+    "invalidUploadConcurrency": "Podaj liczbę całkowitą od 1 do {max}.",
     "country": "Kraj",
     "createdAt": "Utworzone",
     "currentPassword": "Twoje obecne hasło",
@@ -537,7 +565,26 @@
     "webhookAdvice": "Zalecane jest używanie od 10 do 20 webhooków.",
     "webhookInfo": "Webhooki są wymagane by przesyłać pliki. Im szybszy internet tym więcej webhooków potrzeba.",
     "webhookURL": "Webhook URL",
-    "webhooks": "Webhooki"
+    "webhooks": "Webhooki",
+    "twoFactor": {
+      "title": "Uwierzytelnianie dwuskładnikowe",
+      "disabled": "Uwierzytelnianie dwuskładnikowe jest wyłączone.",
+      "enabled": "Uwierzytelnianie dwuskładnikowe jest włączone.",
+      "enable": "Włącz uwierzytelnianie dwuskładnikowe",
+      "disable": "Wyłącz uwierzytelnianie dwuskładnikowe",
+      "scanInstructions": "Zeskanuj kod QR w aplikacji uwierzytelniającej, a następnie wpisz sześciocyfrowy kod.",
+      "manualKey": "Klucz ręczny",
+      "code": "Kod sześciocyfrowy",
+      "confirm": "Potwierdź i włącz",
+      "disablePrompt": "Wpisz kod uwierzytelniający lub kod odzyskiwania, aby wyłączyć uwierzytelnianie dwuskładnikowe",
+      "enabledToast": "Uwierzytelnianie dwuskładnikowe włączone",
+      "disabledToast": "Uwierzytelnianie dwuskładnikowe wyłączone",
+      "invalidCode": "Nieprawidłowy kod uwierzytelniający",
+      "requestFailed": "Żądanie uwierzytelniania dwuskładnikowego nie powiodło się",
+      "recoveryCodesWarning": "Zapisz teraz te kody odzyskiwania. Nie zostaną wyświetlone ponownie.",
+      "copyRecoveryCodes": "Kopiuj kody odzyskiwania",
+      "downloadRecoveryCodes": "Pobierz kody odzyskiwania"
+    }
   },
   "share": {
     "info": "Ten link wygasa {expiry}",
@@ -604,6 +651,7 @@
     "foldersDisabledFileFilters": "Foldery wyłączone przez filtry plików",
     "illegalMove": "Nie możesz tu przenieść tych rzeczy",
     "invalidFileFormat": "Format pliku nie jest obsługiwany!!",
+    "invalidSubtitleFormat": "Nieprawidłowy format napisów!",
     "itemLocated": "Zaleziono miejsce przechowywania pliku",
     "itemMovedToTrash": "Przenesiono {amount} itemy do kosza",
     "itemRenamed": "Nazwa zmieniona",

@@ -57,7 +57,7 @@ class FolderService:
             namespace_lock_service.lock_owner_scope_shared(owner_id)
             hierarchy = lock_folder_chains(owner_id, [parent_id])
             parent = hierarchy.folders[str(parent_id)]
-            permissions.authorize(ResourceAction.CREATE_CHILD, principal, parent_id, credentials,
+            permissions.authorize(ResourceAction.CREATE_FOLDER, principal, parent_id, credentials,
                                   resource_type=ResourceType.FOLDER, locked_hierarchy=hierarchy,
                                   )
 

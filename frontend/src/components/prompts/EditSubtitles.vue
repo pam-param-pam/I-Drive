@@ -160,7 +160,7 @@ export default {
       }
    },
    computed: {
-      ...mapState(useMainStore, ["user", "selected"]),
+      ...mapState(useMainStore, ["config", "selected"]),
       ...mapState(useTransferStore, ["attachmentName"]),
       canSubmit() {
          return this.newSubtitleFile && this.newLanguage.length > 0
@@ -244,8 +244,8 @@ export default {
             return false
          }
 
-         if (file.size >= this.user.maxDiscordMessageSize) {
-            this.$toast.error(this.$t("toasts.fileTooBig", { max: filesize(this.user.maxDiscordMessageSize) }))
+         if (file.size >= this.config.maxDiscordMessageSize) {
+            this.$toast.error(this.$t("toasts.fileTooBig", { max: filesize(this.config.maxDiscordMessageSize) }))
             return false
          }
          return true

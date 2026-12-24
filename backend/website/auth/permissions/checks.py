@@ -1,9 +1,20 @@
 import hmac
 
+from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from website.core.errors import BadRequestError, PasswordChallenge, PermissionPasswordError, ResourceNotFoundError, ResourcePermissionError
 from .contexts import Fact, needs
+from .two_factor import require_two_factor
+
+
+@needs(Fact.PRINCIPAL, Fact.CREDENTIALS)
+def require_action_two_factor(context):
+    principal = context.request.principal
+    credentials = context.request.credentials
+    user = get_user_model().objects.get(pk=principal.user_id)
+    require_two_factor(user, code=credentials.two_factor_code if credentials else None,
+                       recovery_code=credentials.two_factor_recovery_code if credentials else None)
 
 
 @needs(Fact.ACCOUNT)

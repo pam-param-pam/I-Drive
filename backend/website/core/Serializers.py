@@ -496,7 +496,9 @@ class DeviceTokenSerializer(SimpleSerializer):
             'user_agent': token.user_agent,
             'country': token.country,
             'city': token.city,
-            'device_type': token.device_type
+            'device_type': token.device_type,
+            'is_temporary': token.is_temporary,
+            'login_method': token.get_login_method_display(),
         }
 
 

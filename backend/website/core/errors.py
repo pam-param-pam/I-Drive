@@ -18,6 +18,15 @@ class ResourcePermissionError(IDriveException):
 class BadRequestError(IDriveException):
     """Raised when user's request has some bad/missing data in it"""
 
+class TwoFactorRequiredError(IDriveException):
+    """Raised when a protected action needs an authentication code."""
+
+class InvalidCredentialsError(BadRequestError):
+    """The supplied login credentials are incorrect."""
+
+class InvalidTwoFactorCodeError(BadRequestError):
+    """Raised when an authentication or recovery code is incorrect."""
+
 class ConcurrentModificationError(IDriveException):
     """Resource state changed during a command; retry in a fresh transaction."""
 

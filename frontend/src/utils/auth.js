@@ -44,10 +44,12 @@ function saveAuth(data) {
 }
 
 
-export async function login(username, password) {
-   let data = await loginUser({ username, password })
+export async function login(username, password, code = null) {
+   let data = await loginUser({ username, password, ...(code ? { code } : {}) })
+   if (data.two_factor_required) return data
    saveAuth(data)
    await validateLogin()
+   return data
 }
 
 

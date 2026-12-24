@@ -172,7 +172,7 @@ export default {
    },
 
    computed: {
-      ...mapState(useMainStore, ["user", "selected"]),
+      ...mapState(useMainStore, ["config", "selected"]),
       ...mapState(useTransferStore, ["attachmentName"]),
 
       file() {
@@ -239,7 +239,7 @@ export default {
             return
          }
 
-         let maxSize = this.user.maxDiscordMessageSize
+         let maxSize = this.config.maxDiscordMessageSize
          if (file.size >= maxSize) {
             this.$toast.error(this.$t("toasts.fileTooBig", { max: filesize(maxSize) }))
             this.$refs.smartFileInput.reset()

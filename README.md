@@ -27,7 +27,7 @@ Credentials: `demo`/`demo`
 | Share files & folders                                                | ✅       |
 | Full File encryption                                                 | ✅       |
 | Advanced search                                                      | ✅       |
-| Login & Permission system                                            | ✅       |
+| Login & Permission system, 2FA                                       | ✅       |
 | Dark theme                                                           | ✅       |
 | Text/Code editor with highlighting                                   | ✅       |
 | Mobile support                                                       | ✅       |
@@ -36,7 +36,7 @@ Credentials: `demo`/`demo`
 | Docker support                                                       | ✅       |
 | Virtual lists to render tens of thousand of files in a single folder | ✅       |
 | ZIP file archive viewer                                              | ✅       |
-| Client side decryption                                               | ✅       |
+| End to end encryption                                                | ✅       |
 | And a LOT more features!                                             | ✅       |
 
 # Architecture diagram

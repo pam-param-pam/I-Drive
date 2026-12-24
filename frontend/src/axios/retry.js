@@ -1,3 +1,4 @@
+import axios from "axios"
 import { backendInstance } from "@/axios/networker.js"
 import { useMainStore } from "@/stores/mainStore.js"
 
@@ -22,6 +23,38 @@ export async function retryRequest(instance, error, delay, maxRetries = 5) {
    await new Promise(resolve => setTimeout(resolve, delay))
 
    return instance(config)
+}
+
+export function retryTwoFactorError(instance, error) {
+   const store = useMainStore()
+   const config = error.config
+   return new Promise((resolve, reject) => {
+      store.showHover({
+         prompt: "TwoFactorCodePrompt",
+         confirm: async code => {
+            const data = typeof config.data === "string" ? JSON.parse(config.data) : config.data
+            try {
+               const response = await instance({
+                  ...config,
+                  data: { ...data, code },
+                  __manageTwoFactor: false,
+                  __displayErrorToast: false
+               })
+               store.closeHover()
+               resolve(response)
+               return true
+            } catch (retryError) {
+               if (retryError.response?.data?.error === "errors.invalidTwoFactorCode" || retryError.response?.status === 429) {
+                  throw retryError
+               }
+               store.closeHover()
+               reject(retryError)
+               return false
+            }
+         },
+         cancel: () => reject(new axios.CanceledError("Two-factor authentication cancelled"))
+      })
+   })
 }
 
 

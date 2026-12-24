@@ -27,7 +27,7 @@
                         <template v-if="share.expire !== 0"
                         >{{ humanTime(share.expire) }}
                         </template>
-                        <template v-else>{{ $t("permanent") }}</template>
+                        <template v-else>{{ $t("prompts.permanent") }}</template>
                         </span>
                      </td>
                      <td class="small">
@@ -57,7 +57,7 @@
                            :title="$t('buttons.copyToClipboard')"
                            class="action copy-clipboard"
                         >
-                           <i class="material-icons">content_paste</i>
+                           <i class="material-icons">content_copy</i>
                         </button>
                      </td>
                   </tr>

@@ -14,7 +14,7 @@ from rest_framework.views import exception_handler
 
 from website.core.errors import IDriveException, BadRequestError, NoBotsError, LockedFolderWrongIpError, ResourcePermissionError, RootPermissionError, URLInvalidOrExpired, \
     ResourceNotFoundError, UsernameTakenError, RangeNotSatisfiable, PermissionPasswordError, CannotProcessDiscordRequestError, MalformedDatabaseState, DiscordBlockError, \
-    DiscordError, DiscordTextError, NoAvailableDiscordCredentialError, ConcurrentModificationError
+    DiscordError, DiscordTextError, NoAvailableDiscordCredentialError, ConcurrentModificationError, TwoFactorRequiredError, InvalidTwoFactorCodeError, InvalidCredentialsError
 from website.core.helpers import format_wait_time
 from website.core.http.utils import build_http_error_response
 from website.models import ShareableLink
@@ -42,6 +42,12 @@ def custom_exception_handler(exception, context):
     #  400 BAD REQUEST
     elif isinstance(exception, ValidationError):
         return JsonResponse(build_http_error_response(code=400, error="errors.badRequest", details=str(exception)), status=400)
+
+    elif isinstance(exception, InvalidCredentialsError):
+        return JsonResponse(build_http_error_response(code=400, error="errors.invalidCredentials", details=str(exception)), status=400)
+
+    elif isinstance(exception, InvalidTwoFactorCodeError):
+        return JsonResponse(build_http_error_response(code=400, error="errors.invalidTwoFactorCode", details=str(exception)), status=400)
 
     elif isinstance(exception, BadRequestError):
         return JsonResponse(build_http_error_response(code=400, error="errors.badRequest", details=str(exception)), status=400)
@@ -92,6 +98,10 @@ def custom_exception_handler(exception, context):
     # 429 RATE LIMIT
     elif isinstance(exception, Throttled):
         return JsonResponse(build_http_error_response(code=429, error="errors.rateLimit", details=str(exception)), status=429)
+
+    # 470 TWO-FACTOR AUTHENTICATION REQUIRED
+    elif isinstance(exception, TwoFactorRequiredError):
+        return JsonResponse(build_http_error_response(code=470, error="errors.twoFactorRequired", details="Two-factor authentication is required"), status=470)
 
     # 469 INVALID RESOURCE PASSWORD
     elif isinstance(exception, PermissionPasswordError):

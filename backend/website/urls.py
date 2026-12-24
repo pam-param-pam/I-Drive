@@ -5,8 +5,13 @@ from django.urls import path as django_path
 from django.urls import include
 from django.views.decorators.csrf import csrf_exempt
 
-from .views.authViews import login_per_device_view, logout_per_device_view, register_user_view, get_qr_session_view, authenticate_qr_session_view, get_qr_session_device_info_view, \
-    cancel_pending_qr_session_view, change_password_view, healthcheck_view, list_active_devices_view, logout_all_devices_view, revoke_device_view
+from .views.authViews import (
+    login_per_device_view, logout_per_device_view, register_user_view, get_qr_session_view,
+    authenticate_qr_session_view, get_qr_session_device_info_view, cancel_pending_qr_session_view,
+    change_password_view, healthcheck_view, list_active_devices_view, logout_all_devices_view,
+    revoke_device_view, two_factor_enroll_view,
+    two_factor_enroll_confirm_view, two_factor_disable_view,
+)
 from .views.dataViews import get_folder_info, get_file_info, get_usage, search, \
     get_trash, check_password, fetch_additional_info, get_moments, get_tags, get_subtitles, get_fragment_url_view, get_folder_file_stats, get_folder_hash, get_all_tags, \
     ultra_download_files_metadata, ultra_download_file_fragments_metadata, get_files_media_position
@@ -116,6 +121,9 @@ urlpatterns = [
     django_path("auth/token/logout", logout_per_device_view, name="logout"),
     django_path("auth/register", register_user_view, name="register"),
     django_path("auth/password", change_password_view, name="change password"),
+    django_path("auth/2fa/enroll", two_factor_enroll_view, name="two factor enroll"),
+    django_path("auth/2fa/enroll/confirm", two_factor_enroll_confirm_view, name="two factor enroll confirm"),
+    django_path("auth/2fa/disable", two_factor_disable_view, name="two factor disable"),
 
     path('auth/qrcode', ['POST'], get_qr_session_view, name='get qr code session'),
     path('auth/qrcode/<session_id>', ['PATCH'], authenticate_qr_session_view, name='authenticate a qr session'),

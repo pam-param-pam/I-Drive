@@ -1,8 +1,38 @@
+import math
+
 from django.contrib.admin import AdminSite
+from django.http import HttpResponse
 from django.urls import reverse
+
+from website.admin.forms import IDriveAdminAuthenticationForm
+from website.auth.throttle import LoginThrottle
+from website.services.two_factor_service import (
+    ADMIN_VERIFIED_AT_KEY, ADMIN_VERIFIED_USER_KEY, admin_session_is_verified,
+)
 
 
 class IDriveAdminSite(AdminSite):
+    login_form = IDriveAdminAuthenticationForm
+    login_template = "admin/idrive_login.html"
+
+    def login(self, request, extra_context=None):
+        if request.method == "POST":
+            throttle = LoginThrottle()
+            if not throttle.allow_request(request, self):
+                response = HttpResponse("Too many login attempts. Try again later.", status=429)
+                response["Retry-After"] = str(max(1, math.ceil(throttle.wait() or 0)))
+                return response
+
+        response = super().login(request, extra_context)
+        verified_at = getattr(request, "_idrive_admin_2fa_verified_at", None)
+        if verified_at is not None:
+            request.session[ADMIN_VERIFIED_USER_KEY] = request.user.pk
+            request.session[ADMIN_VERIFIED_AT_KEY] = verified_at
+        return response
+
+    def has_permission(self, request):
+        return super().has_permission(request) and admin_session_is_verified(request)
+
     section_order = (
         "Accounts",
         "File System",
@@ -38,6 +68,8 @@ class IDriveAdminSite(AdminSite):
         "ShareAccessEvent": "Sharing",
         "UserSettings": "Accounts",
         "UserPerms": "Accounts",
+        "UserTwoFactor": "Accounts",
+        "TwoFactorRecoveryCode": "Accounts",
         "PerDeviceToken": "Accounts",
         "Notification": "Accounts",
         "DiscordSettings": "Discord",

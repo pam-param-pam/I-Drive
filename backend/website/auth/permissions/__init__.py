@@ -6,6 +6,7 @@ from .principals import (
     PrincipalFactory, SharePrincipal, SignedResourcePrincipal,
     UserPrincipal,
 )
+from .two_factor import require_two_factor, require_temporary_token_two_factor
 from website.core.errors import PasswordChallenge, PermissionPasswordError
 
 # Import the permission engine at service boundaries. Keeping package
@@ -14,4 +15,5 @@ __all__ = [
     "AllowedNetwork", "AuthorizationResult", "AuthorizedItem", "CredentialSet", "PasswordChallenge", "PermissionPasswordError",
     "PrincipalFactory", "ResourceAction", "ResourceContext", "ResourceRef", "ResourceType",
     "SharePrincipal", "SignedResourcePrincipal", "UserPrincipal", "extract_resource_credentials",
+    "require_two_factor", "require_temporary_token_two_factor",
 ]

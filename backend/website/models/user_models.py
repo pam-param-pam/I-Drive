@@ -45,6 +45,7 @@ class UserPerms(models.Model):
 
     change_password = models.BooleanField(default=True)
     reset_lock = models.BooleanField(default=False)
+    two_factor_modify = models.BooleanField(default=True)
 
     def __str__(self):
         return self.user.username + "'s perms"

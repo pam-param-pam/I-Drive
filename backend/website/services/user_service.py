@@ -2,7 +2,7 @@ from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
 
 from website.config import MAX_NUMBER_OF_CHANNELS
-from website.constants import EncryptionMethod, EventCode, ClientsideDecryptionMethod
+from website.constants import EncryptionMethod, EventCode, ClientsideDecryptionMethod, MAX_CONCURRENT_UPLOAD_REQUESTS
 from website.core.http.context import RequestContext
 from website.core.errors import BadRequestError, MalformedDatabaseState, ResourceNotFoundError, ResourcePermissionError
 from website.core.helpers import validate_key, validate_value, validate_ids_as_list
@@ -112,7 +112,9 @@ def update_user_settings(principal: UserPrincipal, data: dict) -> UserSettings:
         settings.subfolders_in_shares = subfolders_in_shares
     if keep_creation_timestamp is not None:
         settings.keep_creation_timestamp = keep_creation_timestamp
-    if concurrent_upload_requests:
+    if concurrent_upload_requests is not None:
+        if isinstance(concurrent_upload_requests, bool) or not 1 <= concurrent_upload_requests <= MAX_CONCURRENT_UPLOAD_REQUESTS:
+            raise BadRequestError(f"Concurrent upload requests must be between 1 and {MAX_CONCURRENT_UPLOAD_REQUESTS}")
         settings.concurrent_upload_requests = concurrent_upload_requests
 
     settings.save()

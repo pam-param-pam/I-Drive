@@ -126,6 +126,16 @@ EVENT_SCHEMAS: dict[ShareEventType, type[BaseModel]] = {
 }
 
 
+def _share_expiration(unit: str, value: int):
+    validate_value(value, int, checks=[IsPositive])
+    if isinstance(value, bool) or unit not in ("minutes", "hours", "days"):
+        raise BadRequestError("Invalid share duration.")
+    try:
+        return timezone.now() + timedelta(**{unit: value})
+    except OverflowError:
+        raise BadRequestError("Share duration is too large.") from None
+
+
 def create_share(
     principal: UserPrincipal,
     resource_type: ResourceType | None,
@@ -135,19 +145,8 @@ def create_share(
     password: str | None,
     credentials: CredentialSet | None = None,
 ) -> ShareableLink:
-    validate_value(value, int, checks=[IsPositive])
+    expiration_time = _share_expiration(unit, value)
     validate_value(password, str, checks=[NotEmpty, MaxLength(100)], default=None)
-
-    units = {
-        "minutes": timedelta(minutes=value),
-        "hours": timedelta(hours=value),
-        "days": timedelta(days=value),
-    }
-
-    if unit not in units:
-        raise BadRequestError("Invalid unit. Supported units: minutes, hours, days.")
-
-    expiration_time = timezone.now() + units[unit]
 
     owner_id = principal.user_id
     if resource_type is None:
@@ -203,13 +202,7 @@ def _get_owned_share(principal: UserPrincipal, share_id: str, for_update: bool =
 
 
 def update_share_expiry(principal: UserPrincipal, share_id: str, unit: str, value: int) -> ShareableLink:
-    validate_value(value, int, checks=[IsPositive])
-    if isinstance(value, bool) or unit not in ("minutes", "hours", "days"):
-        raise BadRequestError("Invalid share duration.")
-    try:
-        expiration_time = timezone.now() + timedelta(**{unit: value})
-    except OverflowError:
-        raise BadRequestError("Share duration is too large.") from None
+    expiration_time = _share_expiration(unit, value)
     with transaction.atomic():
         share = _get_owned_share(principal, share_id, for_update=True)
         share.expiration_time = expiration_time

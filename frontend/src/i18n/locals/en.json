@@ -36,6 +36,7 @@
     "logoutAllDevices": "Logout all devices",
     "markAllRead": "Mark all as read",
     "markUnread": "Mark unread",
+    "multiSelect": "Select multiple",
     "moments": "Moments",
     "more": "More",
     "move": "Move",
@@ -95,6 +96,9 @@
     "goBack": "Go back",
     "integrityError": "Integrity Error!",
     "internal": "Internal server error",
+    "invalidCredentials": "Wrong credentials",
+    "usernameTakenError": "Username already taken",
+    "invalidTwoFactorCode": "Invalid authentication code",
     "invalidMove": "Invalid move",
     "missingOrIncorrectResourcePassword": "Incorrect resource password",
     "nginxError": "Nginx error",
@@ -149,6 +153,7 @@
     "noPreview": "Preview is not available for this file.",
     "searchItemsFound": "Found {amount} items",
     "selected": "{amount} selected",
+    "selectedItemsLabel": "items selected",
     "size": "Size",
     "sortByCreated": "Sort by created at",
     "sortByName": "Sort by name",
@@ -190,6 +195,7 @@
     "loginInstead": "Already have an account",
     "loginNormally": "Login with password",
     "loginWithQrCode": "Login with QR Code",
+    "keepMeLoggedIn": "Keep the new device signed in",
     "notAllowed": "You are not allowed to register",
     "password": "Password",
     "passwordConfirm": "Confirm password",
@@ -202,9 +208,14 @@
     "unknownError": "Unknown error",
     "username": "Username",
     "usernameTaken": "Username already taken",
-    "wrongCredentials": "Wrong credentials"
+    "wrongCredentials": "Wrong credentials",
+    "twoFactorCode": "Authentication code",
+    "verifyTwoFactor": "Verify",
+    "invalidTwoFactorCode": "Invalid authentication code"
   },
   "notifications": {
+    "accountPasswordChangedTitle": "Account password changed",
+    "accountPasswordChangedMessage": "Your account password was recently changed.",
     "account_password_changed": {
       "title": "Account password changed",
       "message": "Your account password was recently changed"
@@ -241,12 +252,18 @@
       "title": "Folder lock changed",
       "message": "A folder lock status has changed"
     },
+    "twoFactorEnabledTitle": "Two-factor authentication enabled",
+    "twoFactorEnabledMessage": "Two-factor authentication was enabled for your account.",
+    "twoFactorDisabledTitle": "Two-factor authentication disabled",
+    "twoFactorDisabledMessage": "Two-factor authentication was disabled for your account.",
     "fields": {
       "city": "City",
       "country": "Country",
       "device_id": "Device ID",
       "device_name": "Device",
       "device_type": "Device type",
+      "is_temporary": "Temporary login",
+      "login_method": "Login method",
       "folder_id": "Folder ID",
       "ip_address": "IP address",
       "status": "Status",
@@ -256,9 +273,18 @@
       "status_code": "Status code",
       "discord_code": "Discord code",
       "days_till_delete": "Days left till deletion"
+    },
+    "values": { "yes": "Yes", "no": "No" },
+    "loginMethods": {
+      "password": "Password",
+      "temporary_qr": "Temporary QR code",
+      "qr": "QR code"
     }
   },
   "prompts": {
+    "twoFactorRequired": "Two-factor authentication required",
+    "twoFactorActionRequired": "Enter an authentication or recovery code to continue.",
+    "qrApprovalFailed": "Could not approve this QR login. The session may have expired.",
     "endToEndEncryption": "End-to-end encryption",
     "saveE2eePhrase": "Save your decryption phrase",
     "saveE2eePhraseWarning": "Please save this decryption phrase. Without it, there is no way to recover your files!",
@@ -375,6 +401,7 @@
     "noInternet": "Waiting for internet...",
     "noNotifications": "No notifications",
     "noShareVisits": "Nobody visited this share yet",
+    "noVisitEvents": "No visit events",
     "notFoundWithThatQuery": "Nothing matching found",
     "notifications": "Notifications",
     "notificationsWillAppearHere": "You're all caught up",
@@ -388,6 +415,7 @@
     "orderBySize": "Size",
     "owner": "Owner",
     "pausedFilesUpload": "Paused upload of {amount} files",
+    "pausedFilesDownload": "Paused download of {amount} files",
     "pausingFilesUpload": "Pausing...",
     "permanent": "Permanent",
     "property": "File Property",
@@ -477,7 +505,7 @@
     "city": "City",
     "clientSideDecryption": "Client side decryption",
     "concurrentUploadRequests": "Concurrent upload requests",
-    "concurrentUploadRequestsIsNegative": "Concurrent upload requests setting must be > 0",
+    "invalidUploadConcurrency": "Enter a whole number from 1 to {max}.",
     "country": "Country",
     "createdAt": "Created at",
     "currentPassword": "Your current password",
@@ -537,7 +565,26 @@
     "webhookAdvice": "It is advised to use between 10 and 20 webhooks.",
     "webhookInfo": "Webhooks to required to upload files. The faster the internet, the more webhooks are needed.",
     "webhookURL": "Webhook URL",
-    "webhooks": "Webhooks"
+    "webhooks": "Webhooks",
+    "twoFactor": {
+      "title": "Two-factor authentication",
+      "disabled": "Two-factor authentication is disabled.",
+      "enabled": "Two-factor authentication is enabled.",
+      "enable": "Enable two-factor authentication",
+      "disable": "Disable two-factor authentication",
+      "scanInstructions": "Scan this QR code with your authenticator app, then enter the six-digit code.",
+      "manualKey": "Manual key",
+      "code": "Six-digit code",
+      "confirm": "Confirm and enable",
+      "disablePrompt": "Enter an authentication or recovery code to disable two-factor authentication",
+      "enabledToast": "Two-factor authentication enabled",
+      "disabledToast": "Two-factor authentication disabled",
+      "invalidCode": "Invalid authentication code",
+      "requestFailed": "The two-factor request failed",
+      "recoveryCodesWarning": "Save these recovery codes now. They will not be shown again.",
+      "copyRecoveryCodes": "Copy recovery codes",
+      "downloadRecoveryCodes": "Download recovery codes"
+    }
   },
   "share": {
     "info": "This share expires {expiry}",
@@ -603,6 +650,7 @@
     "foldersDisabledFileFilters": "Folders disabled due to file filters",
     "illegalMove": "You cannot move those items here",
     "invalidFileFormat": "Invalid file format!",
+    "invalidSubtitleFormat": "Invalid subtitle format!",
     "itemLocated": "Item located",
     "itemMovedToTrash": "Moved {amount} items to trash",
     "itemRenamed": "Name changed",

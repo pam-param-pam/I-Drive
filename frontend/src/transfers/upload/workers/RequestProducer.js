@@ -58,8 +58,8 @@ export class RequestProducer extends PipelineWorker {
 
       const MP4Box = await this.getMp4Box()
 
-      const maxChunkSize = this.mainStore.user.maxDiscordMessageSize
-      const maxChunks = this.mainStore.user.maxAttachmentsPerMessage
+      const maxChunkSize = this.mainStore.config.maxDiscordMessageSize
+      const maxChunks = this.mainStore.config.maxAttachmentsPerMessage
 
       let totalSize = 0
       let attachments = []
@@ -339,7 +339,7 @@ export class RequestProducer extends PipelineWorker {
 
       if (!expectedCount || extractedCount !== expectedCount || !attachments) return
 
-      const maxAttachments = this.mainStore.user.maxAttachmentsPerMessage
+      const maxAttachments = this.mainStore.config.maxAttachmentsPerMessage
 
       for (let i = 0; i < attachments.length; i += maxAttachments) {
          const batch = attachments.slice(i, i + maxAttachments)

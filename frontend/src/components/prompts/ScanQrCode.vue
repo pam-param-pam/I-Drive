@@ -33,11 +33,12 @@
                {{ deviceInfo.device_type }}
             </p>
 
-            <label class="qr-keep-login">
-               <input type="checkbox" v-model="keepLoggedIn" />
-               {{ $t("login.keepMeLoggedIn") }}
-            </label>
          </div>
+
+         <label v-if="deviceInfo" class="qr-keep-login">
+            <input type="checkbox" v-model="keepLoggedIn" />
+            {{ $t("login.keepMeLoggedIn") }}
+         </label>
 
          <p v-if="fetching">Fetching device info...</p>
          <p v-if="fetchError" class="text-error">{{ fetchError }}</p>
@@ -54,7 +55,7 @@
          </button>
          <button
             :aria-label="$t('buttons.confirm')"
-            :disabled="!deviceInfo || !canApprove"
+            :disabled="!deviceInfo || !canApprove || approving"
             :title="$t('buttons.confirm')"
             class="button button--flat"
             @click="confirm"
@@ -75,6 +76,7 @@ import { QrcodeStream } from "vue-qrcode-reader"
 import { mapActions } from "pinia"
 import { useMainStore } from "@/stores/mainStore.js"
 import { approveQrSession, closePendingQrSession, getQrSessionDeviceInfo } from "@/api/auth.js"
+import axios from "axios"
 
 export default {
    name: "scan-qr-prompt",
@@ -90,7 +92,8 @@ export default {
          deviceInfo: null,
          countdown: 0,
          canApprove: false,
-         keepLoggedIn: false
+         keepLoggedIn: false,
+         approving: false
       }
    },
 
@@ -162,10 +165,21 @@ export default {
       },
 
       async confirm() {
-         if (!this.sessionId) return
-         await approveQrSession(this.sessionId, this.keepLoggedIn)
-         this.$toast.success(this.$t("toasts.qrSessionApproved"))
-         this.closeHover()
+         if (!this.sessionId || this.approving) return
+         this.approving = true
+         this.error = null
+         try {
+            await approveQrSession(this.sessionId, this.keepLoggedIn)
+            this.$toast.success(this.$t("toasts.qrSessionApproved"))
+            this.closeHover()
+         } catch (error) {
+            if (!axios.isCancel(error)) this.error = this.$t("prompts.qrApprovalFailed")
+         } finally {
+            this.approving = false
+         }
+      },
+      submit() {
+         return this.confirm()
       },
       async cancel() {
          try {
