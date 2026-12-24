@@ -56,7 +56,7 @@ export class Downloader {
       })
    }
 
-   async downloadFile(file) {
+   async downloadFile(file, { backendDecryptNormal = false } = {}) {
       this.checkIfSupported()
       this.initRuntimeDownload()
 
@@ -75,18 +75,21 @@ export class Downloader {
       await this.fileQueue.put({
          file,
          offset: 0,
-         fileHandle
+         fileHandle,
+         backendDecryptNormal: file.end_to_end_encryption && backendDecryptNormal
       })
 
       this.startFileConsumer()
       this.ensureDownloadingState()
    }
 
-   async downloadZip(ids, shareToken) {
+   async downloadZip(ids, shareToken, resourcePasswords) {
       this.checkIfSupported()
       this.initRuntimeDownload()
 
-      const zipDescriptor = shareToken ? await createShareZIP(shareToken, { ids }) : await createZIP({ ids })
+      const zipDescriptor = shareToken
+         ? await createShareZIP(shareToken, { ids, resourcePasswords })
+         : await createZIP({ ids, resourcePasswords })
       let zipFile = await this.prepareZipFile(zipDescriptor)
 
       let fileHandle = await this.getZipFileHandle(zipFile)
@@ -109,9 +112,10 @@ export class Downloader {
    async prepareZipFile(zipDescriptor) {
       const id = zipDescriptor.id
       const name = zipDescriptor.name + ".zip"
-      const downloadUrl = zipDescriptor.download_url + "?&raw=True"
+      const downloadUrl = new URL(zipDescriptor.download_url)
+      downloadUrl.searchParams.set("raw", "True")
 
-      const response = await backendInstance.get(downloadUrl, {
+      const response = await backendInstance.get(downloadUrl.toString(), {
          headers: {
             Range: "bytes=0-0"
          },
@@ -125,7 +129,7 @@ export class Downloader {
          zipId: id,
          name,
          size,
-         downloadUrl,
+         downloadUrl: downloadUrl.toString(),
          fileHandle: null,
          isZip: true
       }

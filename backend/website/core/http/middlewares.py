@@ -34,11 +34,11 @@ class FailedRequestLoggerMiddleware:
 
     def __call__(self, request):
         response = self.get_response(request)
-        if response.status_code >= 400:
+        if response.status_code >= 400 and response.status_code != 430:
             key = self._get_key(request)
             data = cache.get(key, [])
             data.append(time.time())
-            data = [t for t in data if time.time() - t < 60]  # tylko z ostatniej minuty
+            data = [t for t in data if time.time() - t < 60]  # only last minute
             cache.set(key, data, timeout=60)
         return response
 

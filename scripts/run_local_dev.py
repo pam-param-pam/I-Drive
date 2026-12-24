@@ -16,12 +16,16 @@ from local_common import (
     start_local_infrastructure,
     stop_process_tree,
     wait_for_processes, compose_command, LOCAL_COMPOSE_FILE,
+    watch_instance_lock,
 )
 
 
-INSTANCE_LOCK_ADDRESS = ("127.0.0.1", 49173)
+INSTANCE_LOCK_ADDRESS = ("127.0.0.1", 38676)
+
+
 def main() -> int:
-    instance_lock = acquire_instance_lock(INSTANCE_LOCK_ADDRESS)
+    instance_lock = acquire_instance_lock(INSTANCE_LOCK_ADDRESS, "development")
+    stop_requested = watch_instance_lock(instance_lock, "development")
     processes: list[subprocess.Popen] = []
     docker = require_executable("docker")
     local_compose = compose_command(docker, LOCAL_COMPOSE_FILE)
@@ -48,13 +52,13 @@ def main() -> int:
         display_urls(
             "Local development",
             (
-                ("Application", f"http://localhost:{env['FRONTEND_PORT']}"),
+                ("Application", f"http://{env['DEPLOYMENT_HOST']}:{env['FRONTEND_PORT']}"),
                 ("Backend", env["BACKEND_BASE_URL"]),
-                ("Grafana", f"http://localhost:{env['GRAFANA_PORT']}"),
-                ("Prometheus", f"http://localhost:{env['PROMETHEUS_PORT']}"),
+                ("Grafana", f"http://{env['DEPLOYMENT_HOST']}:{env['GRAFANA_PORT']}"),
+                ("Prometheus", f"http://{env['DEPLOYMENT_HOST']}:{env['PROMETHEUS_PORT']}"),
             ),
         )
-        return wait_for_processes(processes)
+        return wait_for_processes(processes, stop_requested)
     except KeyboardInterrupt:
         return 0
     finally:

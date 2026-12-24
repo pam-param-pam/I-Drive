@@ -37,9 +37,7 @@ import Errors from "@/components/Errors.vue"
 import FileListing from "@/components/FileListing.vue"
 import { getUploader } from "@/transfers/upload/Uploader.js"
 import axios from "axios"
-import { resolveItemAction } from "@/utils/common.js"
-import HeaderBar from "@/components/header/HeaderBar.vue"
-import Search from "@/components/Search.vue"
+import { isE2eeZip, resolveItemAction } from "@/utils/common.js"
 import { uploadType } from "@/transfers/upload/constants.js"
 import { smartDownload } from "@/utils/downloadUtils.js"
 import { cancelRequestBySignature } from "@/axios/helper.js"
@@ -49,7 +47,6 @@ export default {
    name: "files",
 
    components: {
-      Search, HeaderBar,
       Breadcrumbs,
       Errors,
       FileListing
@@ -255,7 +252,9 @@ export default {
             case "dir":
                return { name: "Files", params: { folderId: item.id, lockFrom: item.lockFrom } }
             case "zip":
-               return { name: "Zip", params: { folderId: item.parent_id, zipFileId: item.id } }
+               return isE2eeZip(item)
+                  ? { name: "Preview", params: { ...this.$route.params, fileId: item.id } }
+                  : { name: "Zip", params: { folderId: item.parent_id, zipFileId: item.id } }
             case "preview":
                return {name: "Preview", params: { ...this.$route.params, fileId: item.id }}
          }

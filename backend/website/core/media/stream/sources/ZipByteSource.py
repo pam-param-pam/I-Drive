@@ -30,6 +30,8 @@ class ZipByteSource(ByteSource):
         file_count = 0
 
         for entry in dict_files:
+            if entry.get("end_to_end_encryption"):
+                raise BadRequestError("ZIP download does not support end to end encrypted files")
             entries.append(entry)
             file_count += 1
 
@@ -42,7 +44,7 @@ class ZipByteSource(ByteSource):
 
     @staticmethod
     def _fetch_fragments_sync(file_id):
-        return list(Fragment.objects.filter(file_id=file_id).order_by("sequence"))
+        return list(Fragment.objects.filter(file_id=file_id).select_related("channel").order_by("sequence"))
 
     async def _stream_file(self, entry: dict, chunk_size=8192 * 16):
         async with aiohttp.ClientSession() as session:
@@ -55,7 +57,7 @@ class ZipByteSource(ByteSource):
             fragments = await sync_to_async(self._fetch_fragments_sync)(entry["id"])
 
             for fragment in fragments:
-                url = await sync_to_async(attachment_service.get_attachment_url)(self.owner, fragment, entry["id"])
+                url = await sync_to_async(attachment_service.get_attachment_url)(self.owner, fragment, entry["id"], True)
                 auto_prefetch(fragment.id)
 
                 async with session.get(url) as response:

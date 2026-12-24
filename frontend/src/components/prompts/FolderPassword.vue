@@ -52,7 +52,7 @@ import throttle from "lodash.throttle"
 import { mapActions, mapState } from "pinia"
 import { useMainStore } from "@/stores/mainStore.js"
 import { isSharePasswordCorrect } from "@/api/share.js"
-import { isPasswordCorrect } from "@/api/item.js"
+import { fetchFolderLockAccess } from "@/api/item.js"
 
 export default {
    name: "FolderPassword",
@@ -111,9 +111,12 @@ export default {
                this.setFolderPassword({ folderId: this.folder.id, password: this.password })
                this.finishAndShowAnotherPrompt()
             }
-         } else if ((await isPasswordCorrect(this.folder.id, this.password)) === true) {
-            this.setFolderPassword({ folderId: this.folder.id, password: this.password })
-            this.finishAndShowAnotherPrompt()
+         } else {
+            let verified = await fetchFolderLockAccess(this.folder.id, this.password)
+            if (verified) {
+               this.setFolderPassword({ folderId: verified.lockFrom, password: this.password, eventKey: verified.eventKey })
+               this.finishAndShowAnotherPrompt()
+            }
          }
       }, 1000),
 

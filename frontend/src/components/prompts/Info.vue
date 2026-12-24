@@ -38,6 +38,12 @@
             <span v-else class="checkmark-false"></span>
          </p>
 
+         <p v-if="isE2ee !== null">
+            <strong>{{ $t("prompts.endToEndEncryption") }}:</strong>
+            <span v-if="isE2ee" class="checkmark-true"></span>
+            <span v-else class="checkmark-false"></span>
+         </p>
+
          <p v-if="owner">
             <strong>{{ $t("prompts.owner") }}:</strong> {{ owner }}
          </p>
@@ -69,18 +75,22 @@
          </div>
 
          <div v-if="isFolderExpanded" class="expandable-content">
-            <p>
-               <strong>{{ $t("prompts.numberDirs") }}:</strong> {{ numberDirs }}
-            </p>
-            <p>
-               <strong>{{ $t("prompts.numberFiles") }}:</strong> {{ numberFiles }}
-            </p>
-            <p v-if="folderSize != null">
-               <strong>{{ $t("prompts.size") }}: </strong>
-               <code @dblclick="changeView($event, folderSize, humanSize, ' bytes')">
-                  {{ humanSize(folderSize) }}
-               </code>
-            </p>
+            <p v-if="isLoadingAdditionalInfo">{{ $t("prompts.loading") }}</p>
+            <p v-else-if="additionalInfoError">{{ $t("prompts.error") }}</p>
+            <template v-else>
+               <p>
+                  <strong>{{ $t("prompts.numberDirs") }}:</strong> {{ numberDirs }}
+               </p>
+               <p>
+                  <strong>{{ $t("prompts.numberFiles") }}:</strong> {{ numberFiles }}
+               </p>
+               <p v-if="folderSize != null">
+                  <strong>{{ $t("prompts.size") }}: </strong>
+                  <code @dblclick="changeView($event, folderSize, humanSize, ' bytes')">
+                     {{ humanSize(folderSize) }}
+                  </code>
+               </p>
+            </template>
          </div>
       </div>
 
@@ -235,20 +245,28 @@ export default {
 
    data() {
       return {
-         numberDirs: "Loading...",
-         numberFiles: "Loading...",
-         folderSize: "Loading...",
          currentTrack: null,
          isFolderExpanded: false,
          isFileExpanded: false,
+         isLoadingAdditionalInfo: false,
+         additionalInfoError: false,
          metadata: null
       }
    },
 
    computed: {
       ...mapState(useMainStore, ["selected", "settings", "currentFolder", "selectedCount", "isLogged"]),
-      isMoreDataFetched() {
-         return this.folderSize !== "Loading..."
+      folderInfo() {
+         return this.selectedCount === 0 ? this.currentFolder : this.selectedCount === 1 ? this.selected[0] : null
+      },
+      numberDirs() {
+         return this.metadata?.folder_count
+      },
+      numberFiles() {
+         return this.metadata?.file_count
+      },
+      folderSize() {
+         return this.metadata?.size
       },
       isInShareContext() {
          return !this.isLogged
@@ -320,6 +338,10 @@ export default {
             return this.selected[0].encryption_method !== encryptionMethod.NotEncrypted
          }
          return null
+      },
+      isE2ee() {
+         if (this.selectedCount !== 1 || this.selected[0].isDir) return null
+         return this.selected[0].end_to_end_encryption
       },
       type() {
          if (this.selectedCount === 1) {
@@ -460,33 +482,31 @@ export default {
       ...mapActions(useMainStore, ["closeHover"]),
 
       async fetchMoreInfo() {
-         let item
-         if (this.selectedCount === 0) item = this.currentFolder
-         else item = this.selected[0]
-
-         // we want to fetch data only once
-         if (this.isMoreDataFetched) {
-            if (item.isDir) {
-               this.isFolderExpanded = !this.isFolderExpanded
-            } else {
-               this.isFileExpanded = !this.isFileExpanded
+         const item = this.folderInfo
+         if (item.isDir) {
+            if (this.isFolderExpanded) {
+               this.isFolderExpanded = false
+               return
+            }
+            this.isFolderExpanded = true
+            this.isLoadingAdditionalInfo = true
+            this.additionalInfoError = false
+            try {
+               this.metadata = await fetchAdditionalInfo(item.id)
+            } catch {
+               this.additionalInfoError = true
+            } finally {
+               this.isLoadingAdditionalInfo = false
             }
             return
          }
-         let isTrash = false
-         if (this.$route.name === "Trash") isTrash = true
-
-         let res = await fetchAdditionalInfo(item.id, isTrash)
-         if (item.isDir) {
-            this.folderSize = res.folder_size
-            this.numberDirs = res.folder_count
-            this.numberFiles = res.file_count
-            this.isFolderExpanded = !this.isFolderExpanded
-         } else {
-            this.metadata = res
+         if (this.metadata !== null) {
             this.isFileExpanded = !this.isFileExpanded
-
+            return
          }
+         let res = await fetchAdditionalInfo(item.id)
+         this.metadata = res
+         this.isFileExpanded = !this.isFileExpanded
       },
 
       humanSize(size) {

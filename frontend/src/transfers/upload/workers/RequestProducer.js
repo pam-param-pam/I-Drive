@@ -15,6 +15,7 @@ import { showToast } from "@/utils/common.js"
 import { buildVttFromSamples } from "@/utils/subtitleUtlis.js"
 import { getUploader } from "@/transfers/upload/Uploader.js"
 import { generateIv, generateKey } from "@/utils/crypto/encryption.js"
+import { transformE2eeBytes } from "@/utils/crypto/e2eeCtr.js"
 import { PipelineWorker } from "@/transfers/shared/base/PipelineWorker.js"
 import { workerExitReason } from "@/transfers/shared/constants.js"
 import { attachmentType, uploadFileStatus } from "@/transfers/upload/constants.js"
@@ -57,8 +58,8 @@ export class RequestProducer extends PipelineWorker {
 
       const MP4Box = await this.getMp4Box()
 
-      const maxChunkSize = this.mainStore.user.maxDiscordMessageSize
-      const maxChunks = this.mainStore.user.maxAttachmentsPerMessage
+      const maxChunkSize = this.mainStore.config.maxDiscordMessageSize
+      const maxChunks = this.mainStore.config.maxAttachmentsPerMessage
 
       let totalSize = 0
       let attachments = []
@@ -93,7 +94,7 @@ export class RequestProducer extends PipelineWorker {
                }
 
                // ---------- THUMBNAIL ----------
-               if (!state.thumbnailExtracted) {
+               if (!queueFile.fileObj.endToEndEncryption && !state.thumbnailExtracted) {
                   const { thumbnail, other } = await makeThumbnailIfNeeded(queueFile)
                   if (other) {
                      if (other.rawMetadata) state.setRawMetadata(other.rawMetadata)
@@ -117,7 +118,7 @@ export class RequestProducer extends PipelineWorker {
 
                // ---------- MP4 BOX HANDLING ----------
                let mp4boxFile = this.mp4Boxes.get(frontendId)
-               if (isVideoFile(queueFile.fileObj.extension) && !mp4boxFile) {
+               if (!queueFile.fileObj.endToEndEncryption && isVideoFile(queueFile.fileObj.extension) && !mp4boxFile) {
                   mp4boxFile = MP4Box.createFile()
                   this.mp4Boxes.set(frontendId, mp4boxFile)
                   state.markVideoMetadataRequired()
@@ -189,7 +190,10 @@ export class RequestProducer extends PipelineWorker {
                      attachments = []
                   }
 
-                  const buf = await chunk.arrayBuffer()
+                  const input = new Uint8Array(await chunk.arrayBuffer())
+                  const bytes = queueFile.fileObj.endToEndEncryption
+                     ? await transformE2eeBytes(input, state.e2eeKey, state.e2eeCounter, offset, "encrypt")
+                     : input
 
                   if (mp4boxFile && (!state.videoMetadataExtracted || !state.subtitlesExtracted)) {
                      appendMp4BoxBuffer(mp4boxFile, chunk, offset)
@@ -200,10 +204,10 @@ export class RequestProducer extends PipelineWorker {
                   attachments.push({
                      "type": attachmentType.file,
                      "fileObj": queueFile.fileObj,
-                     "rawBlob": chunk,
+                     "rawBlob": queueFile.fileObj.endToEndEncryption ? new Blob([bytes]) : chunk,
                      "fragmentSequence": chunkSequence + 1,
                      "offset": offset,
-                     "crc": crc32buf(new Uint8Array(buf), 0)
+                     "crc": crc32buf(bytes, 0)
                   })
 
 
@@ -211,7 +215,7 @@ export class RequestProducer extends PipelineWorker {
                   offset += chunk.size
                   chunkSequence++
 
-                  state.setCrc(crc32buf(new Uint8Array(buf), state.crc))
+                  state.setCrc(crc32buf(bytes, state.crc))
                   state.onNewFileChunk(offset, chunkSequence)
 
 
@@ -278,8 +282,8 @@ export class RequestProducer extends PipelineWorker {
          // potem a1, b2
          // potem a1, b2, c3
          let path_key = fileObj.uploadId + pathParts.slice(0, i).join("/")
-         if (this.createdFolders[path_key]) {
-            parentFolder = this.createdFolders[path_key]
+         if (this.createdFolders.has(path_key)) {
+            parentFolder = this.createdFolders.get(path_key)
          } else {
             let folderName = pathParts.slice(0, i)[pathParts.slice(0, i).length - 1]
             let folder
@@ -291,8 +295,12 @@ export class RequestProducer extends PipelineWorker {
                throw new Error("Failed to create a parent folder.")
             }
 
+            if (typeof folder?.id !== "string" || !folder.id.trim()) {
+               throw new Error("Folder creation returned no ID for " + folderName)
+            }
+
             parentFolder = folder.id
-            this.createdFolders[path_key] = folder.id
+            this.createdFolders.set(path_key, folder.id)
          }
       }
       return parentFolder
@@ -331,7 +339,7 @@ export class RequestProducer extends PipelineWorker {
 
       if (!expectedCount || extractedCount !== expectedCount || !attachments) return
 
-      const maxAttachments = this.mainStore.user.maxAttachmentsPerMessage
+      const maxAttachments = this.mainStore.config.maxAttachmentsPerMessage
 
       for (let i = 0; i < attachments.length; i += maxAttachments) {
          const batch = attachments.slice(i, i + maxAttachments)

@@ -42,14 +42,14 @@ export async function rename(itemId, data) {
 }
 
 
-export async function fetchAdditionalInfo(itemId, isTrash=false) {
-   let url = `/items/${itemId}/more-info?isTrash=${isTrash}`
+export async function fetchAdditionalInfo(itemId) {
+   let url = `/items/${itemId}/more-info`
    let response = await backendInstance.get(url)
    return response.data
 }
 
 
-export async function isPasswordCorrect(itemId, password) {
+export async function fetchFolderLockAccess(itemId, password) {
    let url = `/items/${itemId}/password`
    try {
       let response = await backendInstance.get(url, {
@@ -57,8 +57,8 @@ export async function isPasswordCorrect(itemId, password) {
             "X-resource-Password": password
          }
       })
-      return response.status === 204
-   } catch (e) {
-      return false
+      return response.data
+   } catch {
+      return null
    }
 }

@@ -1,7 +1,10 @@
 import { decryptAesCtr, decryptChaCha20CryptographyCompatible } from "../utils/crypto/decryption.js"
+import { transformE2eeBytes } from "../utils/crypto/e2eeCtr.js"
 
 
 const FILE_CONFIGS = new Map()
+const E2EE_KEYS = new Map()
+const PENDING_E2EE_KEYS = new Map()
 const PENDING_FILE_CONFIG_REQUESTS = new Map()
 const FILE_CONFIG_MISSING_TIMEOUT_MS = 5000
 
@@ -10,9 +13,11 @@ export function addToFileConfig(file) {
    FILE_CONFIGS.set(file.id, {
       id: file.id,
       method: file.encryption_method,
-      backendUrl: file.download_url + "&raw=True",
+      backendUrl: file.download_url,
       keyBase64: file.key,
-      ivBase64: file.iv
+      ivBase64: file.iv,
+      endToEndEncryption: file.end_to_end_encryption,
+      e2eeCounter: file.e2ee?.counter
    })
 }
 
@@ -28,6 +33,31 @@ self.addEventListener("message", event => {
       return
    }
 
+   if (message?.type === "UNLOCK_E2EE_FILE") {
+      const { requestId, fileId, key } = message
+      if (event.source?.id && key) {
+         const entryId = `${event.source.id}:${fileId}`
+         E2EE_KEYS.set(entryId, key)
+         const pending = PENDING_E2EE_KEYS.get(entryId)
+         if (pending) {
+            clearTimeout(pending.timeoutId)
+            PENDING_E2EE_KEYS.delete(entryId)
+            pending.resolve(key)
+         }
+      }
+      event.source?.postMessage({ type: "ACK", requestId })
+      return
+   }
+   if (message?.type === "E2EE_KEY_MISSING_RESPONSE") {
+      const entryId = `${event.source?.id}:${message.fileId}`
+      const pending = PENDING_E2EE_KEYS.get(entryId)
+      if (pending && pending.requestId === message.requestId) {
+         clearTimeout(pending.timeoutId)
+         PENDING_E2EE_KEYS.delete(entryId)
+         pending.reject(new Error(message.error || "E2EE key unavailable"))
+      }
+      return
+   }
    if (message?.type === "REGISTER_FILE_CONFIGS") {
       const { requestId, files = [] } = message
 
@@ -95,7 +125,11 @@ self.addEventListener("fetch", event => {
 })
 
 
-function createDecryptingStream(fileConfig, initialOffset) {
+function createDecryptingStream(fileConfig, initialOffset, e2eeKey, backendDecryptNormal) {
+   if (!backendDecryptNormal && fileConfig.method === 1 && !globalThis.crypto?.subtle) {
+       throw new Error("ZIP archive mode requires a secure browser context. Open the application over HTTPS or use a trusted local origin.")
+   }
+
    let currentOffset = initialOffset
 
    return new TransformStream({
@@ -103,12 +137,19 @@ function createDecryptingStream(fileConfig, initialOffset) {
          const encryptedBytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
          let decryptedBytes
 
-         if (fileConfig.method === 1) {
+         if (backendDecryptNormal) {
+            decryptedBytes = encryptedBytes
+         } else if (fileConfig.method === 1) {
             decryptedBytes = await decryptAesCtr(encryptedBytes, fileConfig.keyBase64, fileConfig.ivBase64, currentOffset)
          } else if (fileConfig.method === 2) {
             decryptedBytes = decryptChaCha20CryptographyCompatible(encryptedBytes, fileConfig.keyBase64, fileConfig.ivBase64, currentOffset)
          } else {
             throw new Error(`Unsupported method: ${fileConfig.method}`)
+         }
+
+         if (fileConfig.endToEndEncryption) {
+            decryptedBytes = await transformE2eeBytes(decryptedBytes, e2eeKey,
+               Uint8Array.from(atob(fileConfig.e2eeCounter), char => char.charCodeAt(0)), currentOffset, "decrypt")
          }
 
          currentOffset += encryptedBytes.byteLength
@@ -136,6 +177,17 @@ async function handleVideoRequest(request, url, clientId) {
 
       const rangeHeader = request.headers.get("Range")
       const startByte = parseRangeStart(rangeHeader)
+      let e2eeKey = fileConfig.endToEndEncryption ? E2EE_KEYS.get(`${clientId}:${fileId}`) : null
+      if (fileConfig.endToEndEncryption && !e2eeKey) {
+         try {
+            e2eeKey = await requestMissingE2eeKey(fileId, clientId)
+         } catch (error) {
+            logToClients(`Failed to restore E2EE key for fileId=${fileId}: ${error.message}`)
+         }
+      }
+      if (fileConfig.endToEndEncryption && !e2eeKey) return formatError(423, "E2EE decryption phrase required")
+
+      const backendDecryptNormal = fileConfig.endToEndEncryption && url.searchParams.get("normalDecryption") === "server"
 
       logToClients(`Intercepted ${request.method} ${url.pathname}`)
       logToClients(`Range: ${rangeHeader || "none"}`)
@@ -147,7 +199,11 @@ async function handleVideoRequest(request, url, clientId) {
          backendHeaders.set("Range", rangeHeader)
       }
 
-      const backendResponse = await fetchWithTimeout(fileConfig.backendUrl, {
+      const backendUrl = new URL(fileConfig.backendUrl)
+      if (!backendDecryptNormal) backendUrl.searchParams.set("raw", "True")
+      if (url.searchParams.get("inline") === "true") backendUrl.searchParams.set("inline", "true")
+
+      const backendResponse = await fetchWithTimeout(backendUrl.toString(), {
          method: "GET",
          headers: backendHeaders,
          credentials: "omit",
@@ -176,7 +232,7 @@ async function handleVideoRequest(request, url, clientId) {
       const responseHeaders = copyUsefulHeaders(backendResponse.headers)
       responseHeaders.set("Accept-Ranges", "bytes")
 
-      const decryptedStream = createDecryptingStream(fileConfig, startByte)
+      const decryptedStream = createDecryptingStream(fileConfig, startByte, e2eeKey, backendDecryptNormal)
 
       return new Response(backendResponse.body.pipeThrough(decryptedStream), {
          status: backendResponse.status,
@@ -187,6 +243,30 @@ async function handleVideoRequest(request, url, clientId) {
       logToClients(`SW failed: ${err.message}`)
       return formatError(502, `Service Worker failed: ${err.message}`)
    }
+}
+
+
+async function requestMissingE2eeKey(fileId, clientId) {
+   if (!clientId) throw new Error("No requesting client")
+   const entryId = `${clientId}:${fileId}`
+   if (PENDING_E2EE_KEYS.has(entryId)) return PENDING_E2EE_KEYS.get(entryId).promise
+   const client = await self.clients.get(clientId)
+   if (!client) throw new Error("Requesting client is unavailable")
+   if (PENDING_E2EE_KEYS.has(entryId)) return PENDING_E2EE_KEYS.get(entryId).promise
+
+   const pending = {}
+   pending.requestId = createRequestId()
+   pending.promise = new Promise((resolve, reject) => {
+      pending.resolve = resolve
+      pending.reject = reject
+      pending.timeoutId = setTimeout(() => {
+         PENDING_E2EE_KEYS.delete(entryId)
+         reject(new Error("Timed out waiting for E2EE key"))
+      }, 120000)
+   })
+   PENDING_E2EE_KEYS.set(entryId, pending)
+   client.postMessage({ type: "E2EE_KEY_MISSING", fileId, requestId: pending.requestId })
+   return pending.promise
 }
 
 

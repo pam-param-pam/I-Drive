@@ -11,7 +11,7 @@ import {
    parseBinaryJsonResponse,
    shouldRetry469
 } from "@/axios/helper.js"
-import { retry469Error, retryRequest } from "@/axios/retry.js"
+import { retry469Error, retryRequest, retryTwoFactorError } from "@/axios/retry.js"
 
 const toast = useToast()
 let upload_429_errors = 0
@@ -65,6 +65,15 @@ backendInstance.interceptors.response.use(
       if (shouldRetry469(error)) {
          console.warn(`Received 469, retrying.`)
          return retry469Error(backendInstance, error)
+      }
+
+      if (response?.status === 470 && config?.__manageTwoFactor !== false) {
+         return retryTwoFactorError(backendInstance, error)
+      }
+
+      if (response?.status === 429 && config?.__manageTwoFactor === false) {
+         await displayErrorToastIfNeeded({ ...error, config: { ...config, __displayErrorToast: true } })
+         return Promise.reject(error)
       }
 
       //Handle 429

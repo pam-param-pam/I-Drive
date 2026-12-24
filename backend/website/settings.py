@@ -24,8 +24,13 @@ def env_required(name: str) -> str:
 
 
 IS_DEV_ENV = env_bool("IS_DEV_ENV")
+SILK_ENABLED = IS_DEV_ENV and env_bool("SILK_ENABLED")
 BEHIND_NGINX = env_bool("BEHIND_NGINX")
-GRAFANA_URL = "/grafana/" if BEHIND_NGINX else "http://localhost:3000/"
+GRAFANA_URL = (
+    "/grafana/d/idrive-overview/idrive-overview"
+    if BEHIND_NGINX
+    else "http://localhost:3000/d/idrive-overview/idrive-overview"
+)
 
 PROTOCOL = env_required("PROTOCOL")
 DEPLOYMENT_HOST = env_required("DEPLOYMENT_HOST")
@@ -97,9 +102,8 @@ DATA_UPLOAD_MAX_NUMBER_FIELDS = 102400000  # higher than the count of fields
 INSTALLED_APPS = [
     'django_prometheus',
     'simple_history',
-    'django.contrib.admin',
+    'website.admin.apps.WebsiteAdminConfig',
     'website',
-    'mptt',
     'corsheaders',
     'daphne',
     'django_celery_beat',
@@ -113,6 +117,9 @@ INSTALLED_APPS = [
     'django_user_agents',
 
 ]
+
+if SILK_ENABLED:
+    INSTALLED_APPS.append('silk')
 
 DJOSER = {
     "LOGIN_FIELD": "username",
@@ -137,6 +144,18 @@ MIDDLEWARE = [
     'django_prometheus.middleware.PrometheusAfterMiddleware',
 ]
 
+if SILK_ENABLED:
+    # Keep profiling and captured request/query data out of production.
+    MIDDLEWARE.insert(2, 'silk.middleware.SilkyMiddleware')
+
+    # cProfile is process-global and cannot safely profile overlapping ASGI
+    # requests. Silk still records request duration and SQL query timings.
+    SILKY_PYTHON_PROFILER = False
+    SILKY_META = True
+    # Responses may already be gzip-compressed when Silk inspects them. Avoid
+    # parsing compressed JSON while retaining response metadata and timings.
+    SILKY_MAX_RESPONSE_BODY_SIZE = 0
+
 
 ROOT_URLCONF = 'website.urls'
 
@@ -147,6 +166,9 @@ TEMPLATES = [
 
         'APP_DIRS': True,
         'OPTIONS': {
+            'libraries': {
+                'monitoring_tags': 'website.admin.templatetags.monitoring_tags',
+            },
             'context_processors': [
                 'django.template.context_processors.debug',
                 'django.template.context_processors.request',
@@ -181,13 +203,6 @@ DATABASES = {
         "HOST": os.environ["POSTGRES_ADDRESS"],
         "PORT": os.environ["POSTGRES_PORT"],
         "CONN_MAX_AGE": 0,
-        "OPTIONS": {
-            "pool": {
-                "min_size": 0,
-                "max_size": 12,
-                "timeout": 10,
-            },
-        },
     }
 }
 # Password validation

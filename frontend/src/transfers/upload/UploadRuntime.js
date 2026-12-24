@@ -20,6 +20,7 @@ export class UploadRuntime extends BaseTransferRuntime {
    constructor({ uploadFinishCallback }) {
       super({ initialState: uploadState.idle, runningState: uploadState.uploading, finishCallback: uploadFinishCallback })
       this.pendingWorkerFilesLength = 0
+      this.fileProcessorDone = false
 
       this._emitGlobalState()
    }
@@ -31,6 +32,16 @@ export class UploadRuntime extends BaseTransferRuntime {
    setPendingWorkerFilesLength(number) {
       this.pendingWorkerFilesLength = number
       this._emitGlobalState()
+      if (number === 0 && this.fileProcessorDone) this._checkAllFilesFinished()
+   }
+
+   setFileProcessorDone(done) {
+      this.fileProcessorDone = done
+      if (done) this._checkAllFilesFinished()
+   }
+
+   isTransferFullyFinished() {
+      return super.isTransferFullyFinished() && this.pendingWorkerFilesLength === 0 && this.fileProcessorDone
    }
 
    toGlobalSnapshot() {
@@ -122,6 +133,7 @@ export class UploadRuntime extends BaseTransferRuntime {
    cleanup() {
       super.cleanup()
       this.pendingWorkerFilesLength = 0
+      this.fileProcessorDone = false
    }
 
    /* =========================

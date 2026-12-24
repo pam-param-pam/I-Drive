@@ -32,6 +32,7 @@ export class InternetProbe {
          this.stop()
          await this.onRestored()
       } catch {
+          // Stay in the probing state until connectivity is restored.
       } finally {
          this._checking = false
       }

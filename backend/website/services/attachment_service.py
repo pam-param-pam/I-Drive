@@ -1,11 +1,13 @@
 from website.discord.constants import ERROR_UNKNOWN_MESSAGE, ERROR_UNKNOWN_MESSAGE_ATTACHMENT
 from website.models import Fragment, File, Thumbnail, Subtitle, Moment
 from website.models.other_models import NotificationType, NotificationKind
-from website.services import user_service, file_service, create_file_service
-from website.core.errors import DiscordBotAttachmentAuthor, DiscordError
+from website.services import user_service, file_service, thumbnail_service
+from website.core.errors import DiscordError
 from website.discord.Discord import discord
-from website.models import DiscordAttachmentMixin, Webhook
-from website.queries.selectors import query_attachments, get_file
+from website.models import DiscordAttachmentMixin
+from website.queries.selectors import query_attachments
+from django.db import transaction
+from website.services import namespace_lock_service
 
 
 def _handle_missing_media_attachment(resource: DiscordAttachmentMixin, owner, file_obj: File, error: DiscordError) -> None:
@@ -20,17 +22,20 @@ def _handle_missing_media_attachment(resource: DiscordAttachmentMixin, owner, fi
     model_name = resource._meta.model_name
 
     if isinstance(resource, Fragment):
-        file_service.mark_remote_missing(owner, file_obj)
+        file_service.file_service._mark_remote_missing_attachment(
+            file_obj.owner_id, str(file_obj.id), str(resource.id),
+        )
         return
 
-    if isinstance(resource, Moment):
-        file_service.remove_moment(owner, file_obj, resource.id)
-
-    if isinstance(resource, Subtitle):
-        file_service.remove_subtitle(owner, file_obj, resource.id)
+    if isinstance(resource, (Moment, Subtitle)):
+        file_service.file_service._remove_missing_related_attachment(
+            file_obj.owner_id, str(file_obj.id), resource,
+        )
 
     if isinstance(resource, Thumbnail):
-        create_file_service.delete_thumbnail(file_obj, must_exist=False)
+        thumbnail_service.thumbnail_service._remove_missing_thumbnail_attachment(
+            file_obj.owner_id, str(file_obj.id), str(resource.id),
+        )
 
     user_service.create_notification(
         owner,
@@ -47,12 +52,18 @@ def get_attachment_url(user, resource: DiscordAttachmentMixin, file: File | str,
     except DiscordError as error:
         if error.status == 404:
             if isinstance(file, str):
-                file = get_file(file)
+                file = File.objects.get(id=file)
             _handle_missing_media_attachment(resource, user, file, error)
         raise
 
 
 def delete_remote_single_discord_attachment(user, resource: DiscordAttachmentMixin) -> None:
+    with transaction.atomic():
+        namespace_lock_service.lock_owner_scope_exclusive(user.pk)
+        _delete_remote_single_discord_attachment(user, resource)
+
+
+def _delete_remote_single_discord_attachment(user, resource: DiscordAttachmentMixin) -> None:
     database_attachments = query_attachments(message_id=resource.message_id)
 
     all_attachments_ids = set()
@@ -65,14 +76,9 @@ def delete_remote_single_discord_attachment(user, resource: DiscordAttachmentMix
         # Get the difference
         attachment_ids_to_keep = list(all_attachments_ids - attachment_ids_to_remove)
         if len(attachment_ids_to_keep) > 0:
-            # we find message author
-            author = resource.get_author()
-            if isinstance(author, Webhook):
-                discord.edit_attachments_webhook(user, author, resource.message_id, attachment_ids_to_keep)
-            else:
-                raise DiscordBotAttachmentAuthor()
+            discord.edit_attachments_webhook(user, resource.author, resource.message_id, attachment_ids_to_keep)
         else:
             discord.delete_message(user, resource.channel.discord_id, resource.message_id)
     except DiscordError as e:
-        if e.status != 404: # unknown message, unknown attachment
+        if e.status != 404 or e.code != ERROR_UNKNOWN_MESSAGE:
             raise

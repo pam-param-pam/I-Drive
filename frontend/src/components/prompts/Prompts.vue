@@ -49,11 +49,15 @@ import ShareVisits from "@/components/prompts/ShareVisits.vue"
 import ShareVisitEvents from "@/components/prompts/ShareVisitEvents.vue"
 import SingleNotification from "@/components/prompts/SingleNotification.vue"
 import SkipOnboarding from "@/components/prompts/SkipOnboarding.vue"
+import SaveE2eePhrase from "@/components/prompts/SaveE2eePhrase.vue"
+import UnlockE2eeFile from "@/components/prompts/UnlockE2eeFile.vue"
+import TwoFactorCodePrompt from "@/components/prompts/TwoFactorCodePrompt.vue"
 
 export default {
    name: "prompts",
 
    components: {
+      EditShareExpiry: defineAsyncComponent(() => import("./EditShareExpiry.vue")),
       Info,
       Delete,
       MoveToTrash,
@@ -84,6 +88,9 @@ export default {
       ShareVisitEvents,
       SingleNotification,
       SkipOnboarding,
+      SaveE2eePhrase,
+      UnlockE2eeFile,
+      TwoFactorCodePrompt,
       ScanQrCode: defineAsyncComponent(() => import("@/components/prompts/ScanQrCode.vue")),
       FileStats: defineAsyncComponent(() => import("@/components/prompts/FileStats.vue"))
    },

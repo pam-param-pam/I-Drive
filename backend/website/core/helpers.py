@@ -3,13 +3,13 @@ import hashlib
 import math
 import time
 from functools import wraps
-from typing import Optional, Callable, Any, List
+from typing import Optional, Callable, Any, Sequence
 from typing import Union, Type, Tuple
 
 from website.services import cache_service
 from website.constants import EXTENSION_TO_FILE_TYPE, EncryptionMethod, cache
 from website.core.errors import BadRequestError
-from website.core.validators.Check import Check
+from website.core.validators.GeneralChecks import Check
 
 _SENTINEL = object()  # Unique object to detect omitted default
 
@@ -82,6 +82,9 @@ def validate_ids_as_list(ids: list, max_length: int = 1000, child_type: Union[Ty
     if len(ids) > max_length:
         raise BadRequestError(f"'ids' length cannot > {max_length}.")
 
+    if all(isinstance(item, str) for item in ids) and len(ids) != len(set(ids)):
+        raise BadRequestError("Duplicate item IDs are not allowed")
+
     for x in ids:
         if not isinstance(x, child_type):
             types_tuple = child_type if isinstance(child_type, tuple) else (child_type,)
@@ -118,7 +121,8 @@ def extract_key(data: Optional[dict], key: str, *, default: Any = _REQUIRED) -> 
     return data[key]
 
 
-def validate_value(value: Any, expected_types: Union[Type, Tuple[Type, ...]], *, default: Any = _REQUIRED, checks: Optional[List[Callable]] = None) -> Any:
+def validate_value(value: Any, expected_types: Union[Type, Tuple[Type, ...]], *, default: Any = _REQUIRED,
+                   checks: Sequence[type[Check] | Check] | None = None) -> Any:
     # Handle None
     if value is None:
         if default is _REQUIRED:
@@ -129,11 +133,6 @@ def validate_value(value: Any, expected_types: Union[Type, Tuple[Type, ...]], *,
     if not isinstance(expected_types, tuple):
         expected_types = (expected_types,)
 
-    # # String sanitisation for str type
-    # if str in expected_types and isinstance(value, str):
-    #     if "\x00" in value:
-    #         value = value.replace("\x00", "")
-
     # Type check against any of the allowed types
     if not any(isinstance(value, t) for t in expected_types):
         type_names = ", ".join(t.__name__ for t in expected_types)
@@ -141,20 +140,17 @@ def validate_value(value: Any, expected_types: Union[Type, Tuple[Type, ...]], *,
 
     # Run checks
     if checks:
-        normalized_checks = []
         for check in checks:
-            if isinstance(check, type) and issubclass(check, Check):
-                check = check()
-            normalized_checks.append(check)
-        for check in normalized_checks:
-            if not check.check(value):
-                raise BadRequestError(f"Validation failed on {type(check).__name__} with value '{value}'")
+            validator = check() if isinstance(check, type) else check
+            if not validator.check(value):
+                raise BadRequestError(f"Validation failed on {type(validator).__name__} with value '{value}'")
 
     return value
 
 
 def validate_key(data: Optional[dict], key: str, expected_types: Union[Type, Tuple[Type, ...]], *, default: Any = _REQUIRED,
-                 checks: Optional[List[Callable]] = None, converter: Optional[Callable[[Any], Any]] = None) -> Any:
+                 checks: Sequence[type[Check] | Check] | None = None,
+                 converter: Optional[Callable[[Any], Any]] = None) -> Any:
     value = extract_key(data, key, default=default)
 
     if converter is not None and value is not None:
@@ -223,71 +219,18 @@ def normalize_blocked_until(value):
     return value
 
 
-def timed(func):
-    @wraps(func)
-    def wrapper(*args, **kwargs):
-        start = time.perf_counter()
-        result = func(*args, **kwargs)
-        duration = time.perf_counter() - start
-        print(f"{func.__name__} took {duration:.6f}s")
-        return result
-    return wrapper
-
-
-def get_public_ip():
-    key = cache_service.get_router_ip_key()
-    cached_ip = cache.get(key)
-    if not cached_ip:
-        from ..tasks.otherTasks import update_router_public_ip
-        update_router_public_ip.delay()
-
-    return cached_ip
-
-
-def _get_folder_hash_cache_version(folder_entries: list[dict]) -> str:
+def hash_direct_folder_entries(file_entries: list[dict], child_entries: list[dict]) -> str:
     hasher = hashlib.sha256()
-
-    for entry in sorted(folder_entries, key=lambda item: str(item["id"])):
-        modified_at = entry["last_modified_at"]
-        hasher.update(str(entry["id"]).encode("utf-8"))
+    for entry in sorted(file_entries, key=lambda item: (item["name"], item["crc"])):
+        hasher.update(b"file\0")
+        hasher.update(entry["name"].encode("utf-8"))
         hasher.update(b"\0")
-        hasher.update(modified_at.isoformat().encode("utf-8") if modified_at else b"")
+        hasher.update(str(entry["crc"]).encode("utf-8"))
         hasher.update(b"\0")
-
+    for entry in sorted(child_entries, key=lambda item: (item["name"], item["hash"])):
+        hasher.update(b"folder\0")
+        hasher.update(entry["name"].encode("utf-8"))
+        hasher.update(b"\0")
+        hasher.update(entry["hash"].encode("utf-8"))
+        hasher.update(b"\0")
     return hasher.hexdigest()
-
-
-def _get_folder_content_hash(root_folder_id: str, folder_entries: list[dict], file_entries: list[dict]) -> str:
-    folders_by_parent = {}
-    files_by_parent = {}
-
-    for entry in folder_entries:
-        folders_by_parent.setdefault(entry["parent_id"], []).append(entry)
-
-    for entry in file_entries:
-        files_by_parent.setdefault(entry["parent_id"], []).append(entry)
-
-    def hash_folder(folder_id: str) -> str:
-        hasher = hashlib.sha256()
-
-        for entry in sorted(files_by_parent.get(folder_id, []), key=lambda item: (item["name"], item["crc"])):
-            hasher.update(b"file\0")
-            hasher.update(entry["name"].encode("utf-8"))
-            hasher.update(b"\0")
-            hasher.update(str(entry["crc"]).encode("utf-8"))
-            hasher.update(b"\0")
-
-        child_hashes = []
-        for entry in folders_by_parent.get(folder_id, []):
-            child_hashes.append((entry["name"], hash_folder(entry["id"])))
-
-        for name, digest in sorted(child_hashes):
-            hasher.update(b"folder\0")
-            hasher.update(name.encode("utf-8"))
-            hasher.update(b"\0")
-            hasher.update(digest.encode("utf-8"))
-            hasher.update(b"\0")
-
-        return hasher.hexdigest()
-
-    return hash_folder(root_folder_id)

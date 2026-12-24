@@ -34,6 +34,27 @@ const router = createRouter({
          component: Layout,
          children: [
             {
+               path: "/share/:token/archive/:folderId/:zipFileId/:zipPathId?",
+               name: "ShareZip",
+               component: Zip,
+               props: route => ({
+                  shareToken: route.params.token,
+                  folderId: route.params.folderId,
+                  zipFileId: route.params.zipFileId,
+                  zipPathId: route.params.zipPathId
+               }),
+               meta: { requiresAuth: false },
+               children: [
+                  {
+                     path: "preview/:fileId",
+                     name: "ShareZipPreview",
+                     component: lazyWithLoading(() => import("../views/preview/ZipPreview.vue")),
+                     props: true,
+                     meta: { requiresAuth: false }
+                  }
+               ]
+            },
+            {
                path: "/share/:token/:folderId?",
                name: "Share",
                component: lazyWithLoading(() => import("../views/Share.vue")),

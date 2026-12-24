@@ -43,19 +43,6 @@ export default {
    },
 
    watch: {
-      file: {
-         handler() {
-            //fix poster reload
-            if (!this.videoRef) return
-
-            this.videoRef.pause()
-
-            // Hard reset
-            this.videoRef.removeAttribute("src")
-            this.videoRef.removeAttribute("poster")
-            this.videoRef.load()
-         }
-      },
       mediaPosition() {
          if (this.mediaPosition)
          this.videoRef.currentTime = this.mediaPosition
@@ -109,7 +96,7 @@ export default {
       },
 
       videoTimeUpdate() {
-         if (!this.videoRef) return
+         if (!this.videoRef || this.file?.end_to_end_encryption) return
 
          let position = Math.floor(this.videoRef.currentTime)
          if (Math.abs(position - this.lastSentMediaPosition) >= 10) {

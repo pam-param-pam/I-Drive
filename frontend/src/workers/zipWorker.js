@@ -22,7 +22,12 @@ function safeNumber(v, d = 0) {
 }
 
 async function hashPath(path) {
-   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(path))
+   const subtleCrypto = globalThis.crypto?.subtle
+   if (!subtleCrypto) {
+      throw new Error("ZIP archive mode requires a secure browser context. Open the application over HTTPS or use a trusted local origin.")
+   }
+
+   const digest = await subtleCrypto.digest("SHA-256", new TextEncoder().encode(path))
    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("")
 }
 

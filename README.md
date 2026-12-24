@@ -17,9 +17,6 @@ It's available at [https://idrive.pamparampam.dev](https://idrive.pamparampam.de
 
 Credentials: `demo`/`demo`
 
-**Please keep in mind that this project is maintained by a single student developer and is currently in an early alpha stage. 
-If you encounter any bugs or issues, please report them.**
-
 
 # Features
 
@@ -30,7 +27,7 @@ If you encounter any bugs or issues, please report them.**
 | Share files & folders                                                | ✅       |
 | Full File encryption                                                 | ✅       |
 | Advanced search                                                      | ✅       |
-| Login & Permission system                                            | ✅       |
+| Login & Permission system, 2FA                                       | ✅       |
 | Dark theme                                                           | ✅       |
 | Text/Code editor with highlighting                                   | ✅       |
 | Mobile support                                                       | ✅       |
@@ -39,7 +36,7 @@ If you encounter any bugs or issues, please report them.**
 | Docker support                                                       | ✅       |
 | Virtual lists to render tens of thousand of files in a single folder | ✅       |
 | ZIP file archive viewer                                              | ✅       |
-| Client side decryption                                               | ✅       |
+| End to end encryption                                                | ✅       |
 | And a LOT more features!                                             | ✅       |
 
 # Architecture diagram

@@ -14,11 +14,6 @@ COPY package.json package-lock.json ./
 # Install the exact locked dependency tree and reuse npm's download cache.
 RUN --mount=type=cache,target=/root/.npm npm ci
 
-# Install platform-specific dependency for ARM
-ARG TARGETARCH
-RUN --mount=type=cache,target=/root/.npm \
-    if [ "$TARGETARCH" = "arm64" ]; then npm install sass-embedded-linux-arm64; fi
-
 # Copy the rest of the application code
 COPY . .
 

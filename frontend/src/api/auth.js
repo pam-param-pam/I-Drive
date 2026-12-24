@@ -55,9 +55,13 @@ export async function closePendingQrSession(sessionId) {
 }
 
 
-export async function approveQrSession(sessionId) {
+export async function approveQrSession(sessionId, longLived = false) {
    let url = `/auth/qrcode/${sessionId}`
-   let response = await backendInstance.patch(url)
+   let response = await backendInstance.patch(url, {
+      long_lived: longLived
+   }, {
+      __displayErrorToast: false
+   })
    return response.data
 }
 
@@ -89,5 +93,20 @@ export async function loginUser(data) {
       __skipAuth: true,
       __displayErrorToast: false
    })
+   return response.data
+}
+
+export async function enrollTwoFactor(data) {
+   let response = await backendInstance.post("/auth/2fa/enroll", data)
+   return response.data
+}
+
+export async function confirmTwoFactorEnrollment(data) {
+   let response = await backendInstance.post("/auth/2fa/enroll/confirm", data)
+   return response.data
+}
+
+export async function disableTwoFactor(data) {
+   let response = await backendInstance.post("/auth/2fa/disable", data)
    return response.data
 }

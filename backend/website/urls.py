@@ -2,13 +2,16 @@ from django.conf import settings
 from django.contrib import admin
 from django.http import HttpResponseNotAllowed, HttpResponseNotFound
 from django.urls import path as django_path
-from django.urls import re_path
 from django.urls import include
 from django.views.decorators.csrf import csrf_exempt
-from django.views.static import serve
 
-from .views.authViews import login_per_device_view, logout_per_device_view, register_user_view, get_qr_session_view, authenticate_qr_session_view, get_qr_session_device_info_view, \
-    cancel_pending_qr_session_view, change_password_view, healthcheck_view, list_active_devices_view, logout_all_devices_view, revoke_device_view
+from .views.authViews import (
+    login_per_device_view, logout_per_device_view, register_user_view, get_qr_session_view,
+    authenticate_qr_session_view, get_qr_session_device_info_view, cancel_pending_qr_session_view,
+    change_password_view, healthcheck_view, list_active_devices_view, logout_all_devices_view,
+    revoke_device_view, two_factor_enroll_view,
+    two_factor_enroll_confirm_view, two_factor_disable_view,
+)
 from .views.dataViews import get_folder_info, get_file_info, get_usage, search, \
     get_trash, check_password, fetch_additional_info, get_moments, get_tags, get_subtitles, get_fragment_url_view, get_folder_file_stats, get_folder_hash, get_all_tags, \
     ultra_download_files_metadata, ultra_download_file_fragments_metadata, get_files_media_position
@@ -16,9 +19,8 @@ from .views.itemManagmentViews import rename_view, move_items_to_trash_view, mov
     delete_view, change_folder_password_view, restore_from_trash_view, create_folder_view, reset_folder_password_view, update_media_position_view, add_tag_view, remove_tag_view, \
     remove_moment_view, \
     add_moment_view, add_subtitle_view, remove_subtitle_view, rename_subtitle_view, create_zip_model_view, delete_thumbnail_view
-from .views.shareViews import get_shares, delete_share, create_share, view_share, create_share_zip_model, share_get_subtitles, check_share_password, get_share_visits, get_visit_events
+from .views.shareViews import get_shares, delete_share, update_share_expiry, create_share, view_share, create_share_zip_model, share_get_subtitles, check_share_password, get_share_visits, get_visit_events
 from .views.streamViews import serve_thumbnail, stream_file, stream_zip_files, serve_moment, serve_subtitle
-from .views.testViews import get_discord_state
 from .views.uploadViews import create_file_view, create_or_edit_thumbnail_view, edit_file_view
 from .views.userViews import users_me, update_settings, get_discord_settings_view, create_channel_and_webhook_view, delete_webhook_view, add_bot_view, \
     delete_bot_view, update_attachment_name_view, can_upload, discord_settings_start_view, reset_discord_settings_view, \
@@ -67,6 +69,10 @@ urlpatterns = [
     path("files/<file_id>/moments/<moment_id>/stream", ["GET"], serve_moment, name="stream_moment"),
     path("files/<file_id>/subtitles/<subtitle_id>/stream", ["GET"], serve_subtitle, name="stream_subtitle"),
     path("files/<file_id>/stream", ["GET"], stream_file, name="stream file"),
+    path("shares/<share_id>/files/<file_id>/thumbnail/<thumbnail_id>/stream", ["GET"], serve_thumbnail, name="stream_share_thumbnail"),
+    path("shares/<share_id>/files/<file_id>/moments/<moment_id>/stream", ["GET"], serve_moment, name="stream_share_moment"),
+    path("shares/<share_id>/files/<file_id>/subtitles/<subtitle_id>/stream", ["GET"], serve_subtitle, name="stream_share_subtitle"),
+    path("shares/<share_id>/files/<file_id>/stream", ["GET"], stream_file, name="stream_share_file"),
 
     path("files", ["POST"], create_file_view, name="create file"),
     path("files/media-positions", ["POST"], get_files_media_position, name="returns a media position for many files"),
@@ -100,6 +106,7 @@ urlpatterns = [
     path("items/delete", ["POST"], delete_view, name="bulk delete items"),
 
     path("items/<item_id>/more-info", ["GET"], fetch_additional_info, name="fetch more info about an item"),
+    path("files/<item_id>/more-info", ["GET"], fetch_additional_info, name="fetch more info about a file"),
     path("items/<item_id>/rename", ["PATCH"], rename_view, name="rename an item"),
     path("items/<item_id>/password", ['GET'], check_password, name="check password"),
 
@@ -108,12 +115,15 @@ urlpatterns = [
     path("ultraDownload/fragments/<fragment_id>", ['GET'], get_fragment_url_view, name="returns fragment metadata and discord fetch url"),
 
     path("zip", ["POST"], create_zip_model_view, name="create zip model"),
-    path('zip/<token>/stream', ['GET'], stream_zip_files),
+    path('zip/<zip_id>/stream', ['GET'], stream_zip_files, name="stream_zip"),
 
     django_path("auth/token/login", login_per_device_view, name="login"),
     django_path("auth/token/logout", logout_per_device_view, name="logout"),
     django_path("auth/register", register_user_view, name="register"),
     django_path("auth/password", change_password_view, name="change password"),
+    django_path("auth/2fa/enroll", two_factor_enroll_view, name="two factor enroll"),
+    django_path("auth/2fa/enroll/confirm", two_factor_enroll_confirm_view, name="two factor enroll confirm"),
+    django_path("auth/2fa/disable", two_factor_disable_view, name="two factor disable"),
 
     path('auth/qrcode', ['POST'], get_qr_session_view, name='get qr code session'),
     path('auth/qrcode/<session_id>', ['PATCH'], authenticate_qr_session_view, name='authenticate a qr session'),
@@ -148,6 +158,7 @@ urlpatterns = [
     path("shares/<token>/visits", ['GET'], get_share_visits, name="get share visits"),
     path("shares/<token>/visits/<visit_id>", ['GET'], get_visit_events, name="get access event data"),
     path("shares/<token>", ['DELETE'], delete_share, name="delete share"),
+    path("shares/<token>", ['PATCH'], update_share_expiry, name="update share expiry"),
     path('shares/<token>', ['GET'], view_share, name='view_share'),
     path('shares/<token>/folders/<folder_id>', ['GET'], view_share, name='view_share'),
     path("shares/<token>/files/<file_id>/subtitles", ['GET'], share_get_subtitles, name="view share file all subtitles"),
@@ -160,9 +171,8 @@ urlpatterns = [
 
     path('healthcheck/', ['GET'], healthcheck_view, name='check health of the backend server'),
 
-    django_path('test/<user_id>', get_discord_state),
-
-    re_path(r'^static/(?P<path>.*)$', serve, {'document_root': settings.STATIC_ROOT}),
-
     # 80 endpoints
 ]
+
+if settings.SILK_ENABLED:
+    urlpatterns.append(django_path('silk/', include('silk.urls', namespace='silk')))

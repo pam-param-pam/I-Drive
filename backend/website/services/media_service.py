@@ -1,9 +1,10 @@
 import base64
 import hashlib
 
-from website.services import attachment_service, cache_service
-from website.auth.Permissions import CheckIpPrivateOrAllowedIfResourceLocked
-from website.auth.utils import check_resource_perms
+from django.contrib.auth import get_user_model
+
+from website.auth.permissions import ResourceAction, SignedResourcePrincipal
+from website.auth.permissions.engine import permissions
 from website.config import MAX_THUMBNAIL_SIZE
 from website.constants import cache, MAX_MEDIA_CACHE_AGE
 from website.core.converters import param_to_bool
@@ -15,11 +16,14 @@ from website.core.media.stream.sources.EmptyByteSource import EmptyByteSource
 from website.core.media.stream.sources.FragmentByteSource import FragmentedDiscordByteSource
 from website.core.media.stream.sources.ZipByteSource import ZipByteSource
 from website.core.media.utils import decrypt_bytes, fetch_discord_file, build_binary_response, build_streaming_response
-from website.models import File, Moment, Subtitle, UserZIP, Thumbnail
-from website.models.mixin_models import ItemState
-from website.queries.builders import build_zip_file_dict, build_flattened_children_mptt_values, FILE_VALUE_FIELDS, FOLDER_VALUE_FIELDS
-from website.queries.selectors import check_if_bots_exists
-from itertools import chain
+from website.models import File, Moment, Subtitle, Thumbnail
+from website.queries.selectors import check_if_bots_exists, get_bots_count
+from website.services import attachment_service, cache_service, zip_service
+
+
+def _authorized_signed_file(principal: SignedResourcePrincipal, *, for_zip: bool = False) -> File:
+    action = ResourceAction.STREAM_ZIP_ENTRY if for_zip else ResourceAction.STREAM_FILE
+    return permissions.authorize(action, principal).items[0].resource
 
 
 def _stable_file_etag(file_obj: File) -> str:
@@ -27,8 +31,13 @@ def _stable_file_etag(file_obj: File) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def get_thumbnail_response(request, file_obj: File, thumbnail: Thumbnail):
+def get_thumbnail_response(request, principal: SignedResourcePrincipal, thumbnail_id: str):
     isInline = validate_key(request.GET, "inline", bool, default=False, converter=param_to_bool)
+    file_obj = permissions.authorize(ResourceAction.STREAM_THUMBNAIL, principal).items[0].resource
+    try:
+        thumbnail = Thumbnail.objects.select_related("channel").get(id=thumbnail_id, file_id=file_obj.id)
+    except Thumbnail.DoesNotExist as exception:
+        raise ResourceNotFoundError() from exception
 
     cache_key = cache_service.get_thumbnail_key(file_obj.id)
     thumbnail_content = cache.get(cache_key)
@@ -53,8 +62,13 @@ def get_thumbnail_response(request, file_obj: File, thumbnail: Thumbnail):
     )
 
 
-def get_moment_response(request, file_obj: File, moment: Moment):
+def get_moment_response(request, principal: SignedResourcePrincipal, moment_id: str):
     isInline = validate_key(request.GET, "inline", bool, default=False, converter=param_to_bool)
+    file_obj = _authorized_signed_file(principal)
+    try:
+        moment = Moment.objects.select_related("channel").get(id=moment_id, file_id=file_obj.id)
+    except Moment.DoesNotExist as exception:
+        raise ResourceNotFoundError() from exception
 
     check_if_bots_exists(file_obj.owner)
 
@@ -72,8 +86,13 @@ def get_moment_response(request, file_obj: File, moment: Moment):
     )
 
 
-def get_subtitle_response(request, file_obj: File, subtitle: Subtitle):
+def get_subtitle_response(request, principal: SignedResourcePrincipal, subtitle_id: str):
     isInline = validate_key(request.GET, "inline", bool, default=False, converter=param_to_bool)
+    file_obj = _authorized_signed_file(principal)
+    try:
+        subtitle = Subtitle.objects.select_related("channel").get(id=subtitle_id, file_id=file_obj.id)
+    except Subtitle.DoesNotExist as exception:
+        raise ResourceNotFoundError() from exception
 
     check_if_bots_exists(file_obj.owner)
 
@@ -91,13 +110,13 @@ def get_subtitle_response(request, file_obj: File, subtitle: Subtitle):
     )
 
 
-def get_file_response(request, file_obj: File):
+def get_file_response(request, principal: SignedResourcePrincipal):
     isInline = validate_key(request.GET, "inline", bool, default=False, converter=param_to_bool)
     raw = validate_key(request.GET, "raw", bool, default=False, converter=param_to_bool)
-
+    file_obj = _authorized_signed_file(principal)
     referer = request.headers.get('Referer')
 
-    fragments = file_obj.fragments.all().order_by("sequence")
+    fragments = file_obj.fragments.select_related("channel").order_by("sequence")
     user = file_obj.owner  # without this call it will break lol
 
     check_if_bots_exists(user)
@@ -118,57 +137,22 @@ def get_file_response(request, file_obj: File):
     return response
 
 
-def iter_zip_file_dicts(file_rows):
-    for file_row in file_rows:
-        yield build_zip_file_dict(file_row, file_row["name"])
+def get_zip_response(request, principal: SignedResourcePrincipal):
+    authorized = permissions.authorize(ResourceAction.STREAM_ZIP, principal)
+    user_zip = authorized.data["record"]
+    roots = tuple(item.row for item in authorized.items)
+    scope = authorized.data["scope"]
+    user = get_user_model().objects.filter(id=user_zip.owner_id).first()
+    if user is None:
+        raise ResourceNotFoundError()
 
+    single_root = len(roots) == 1 and roots[0]["kind"] == "folder"
+    zip_name = f"{roots[0]['name'] if single_root else user_zip.name}.zip"
+    dict_files = zip_service.iter_zip_entries(principal, roots, scope)
 
-def get_zip_response(request, user_zip: UserZIP):
     raw = validate_key(request.GET, "raw", bool, default=False, converter=param_to_bool)
-    user = user_zip.owner
-    num_bots = check_if_bots_exists(user)
-
-    files_qs = user_zip.files.filter(state=ItemState.ACTIVE, inTrash=False, parent__inTrash=False)
-    folders_qs = user_zip.folders.filter(state=ItemState.ACTIVE, inTrash=False)
-
-    # this works only because all items must be in the same parent (ensured during zip model creation)
-    first_file = files_qs.first()
-    if first_file is not None:
-        check_resource_perms(request, first_file, [CheckIpPrivateOrAllowedIfResourceLocked])
-
-    first_folder = folders_qs.first()
-    if first_folder is not None:
-        check_resource_perms(request, first_folder, [CheckIpPrivateOrAllowedIfResourceLocked])
-
-    if first_file is None and first_folder is None:
-        raise ResourceNotFoundError("ZIP is empty")
-
-    files_exists = first_file is not None
-    folders = list(folders_qs.values(*FOLDER_VALUE_FIELDS).order_by("id"))
-
-    single_root = not files_exists and len(folders) == 1
-
-    if single_root:
-        root_folder = folders[0]
-        dict_files = build_flattened_children_mptt_values(root_folder, include_root_name=False)
-        zip_name = f"{root_folder['name']}.zip"
-    else:
-        file_rows = files_qs.values(*FILE_VALUE_FIELDS).order_by("id").iterator(chunk_size=1000)
-
-        folder_iterators = (
-            build_flattened_children_mptt_values(folder_row)
-            for folder_row in folders
-        )
-
-        dict_files = chain(
-            iter_zip_file_dicts(file_rows),
-            chain.from_iterable(folder_iterators),
-        )
-
-        zip_name = f"{user_zip.name}.zip"
-
-    owner = first_file.owner if first_file else first_folder.owner
-    source = ZipByteSource(dict_files=dict_files, owner=owner, num_bots=num_bots, decrypted=not raw)
+    num_bots = get_bots_count(user)
+    source = ZipByteSource(dict_files=dict_files, owner=user, num_bots=num_bots, decrypted=not raw)
 
     return build_streaming_response(
         request=request,
@@ -176,11 +160,14 @@ def get_zip_response(request, user_zip: UserZIP):
         filename=zip_name,
         content_type="application/zip",
         etag=user_zip.id,
-        vary=["x-resource-password"],
+        cache_control="private, no-store",
     )
 
 
-def get_zip_entry_response(request, file_obj: File):
+def get_zip_entry_response(request, principal: SignedResourcePrincipal):
+    file_obj = _authorized_signed_file(principal, for_zip=True)
+    if file_obj.end_to_end_encryption:
+        raise BadRequestError("End-to-end encrypted ZIP files cannot be opened")
     isInline = validate_key(request.GET, "inline", bool, default=False, converter=param_to_bool)
     referer = request.headers.get('Referer')
 
@@ -191,7 +178,7 @@ def get_zip_entry_response(request, file_obj: File):
     filename_b64 = validate_key(request.GET, "filename", str)
 
     filename = base64.b64decode(filename_b64).decode()
-    fragments = file_obj.fragments.all().order_by("sequence")
+    fragments = file_obj.fragments.select_related("channel").order_by("sequence")
     user = file_obj.owner
 
     check_if_bots_exists(user)

@@ -1,64 +1,59 @@
-import base64
+from copy import deepcopy
+
+from website.queries.display import load_file_display, load_folder_displays
 import hashlib
 import json
 import time
-from typing import Optional
 
-from django.db.models import Count, Sum, Case, When, Value, CharField
-from django.db.models import F, BooleanField
-from django.db.models.query_utils import Q
 from django.http import JsonResponse, HttpResponse, HttpResponseNotModified
-from django.views.decorators.cache import cache_page
+from django.db import transaction
 from django.views.decorators.vary import vary_on_headers
 from rest_framework.decorators import permission_classes, throttle_classes, api_view
 from rest_framework.permissions import IsAuthenticated
 
-from website.services import attachment_service
-from website.auth.Permissions import ReadPerms, default_checks, CheckTrash, CheckOwnership, CheckIpPrivateOrAllowedIfResourceLocked
+from website.auth.permissions import PrincipalFactory, ResourceAction, ResourceType, extract_resource_credentials
+from website.auth.permissions.checks import password_matches
 from website.auth.throttle import defaultAuthUserThrottle, SearchThrottle, FolderPasswordThrottle, MediaThrottle, SyncerThrottle
-from website.auth.utils import check_resource_perms
-from website.constants import cache, SIGNED_URL_EXPIRY_SECONDS, API_BASE_URL, EncryptionMethod
+from website.constants import SIGNED_URL_EXPIRY_SECONDS, API_BASE_URL
 from website.core.Serializers import FileSerializer, VideoTrackSerializer, SubtitleTrackSerializer, AudioTrackSerializer, RawMetadataSerializer, PhotoMetadataSerializer, \
     FolderSerializer, \
     MomentSerializer, TagSerializer, MediaPositionSerializer, SubtitleSerializer
-from website.core.converters import param_to_bool
 from website.core.crypto.signer import sign_resource
-from website.core.decorators import check_resource_permissions, extract_folder, extract_file, extract_item
-from website.core.errors import ResourceNotFoundError, ResourcePermissionError
-from website.core.helpers import validate_ids_as_list, extract_key, validate_key, _get_folder_hash_cache_version, _get_folder_content_hash
-from website.models import Folder, File, Subtitle, Moment, Thumbnail, VideoTrack, VideoMetadata, SubtitleTrack, AudioTrack, Fragment
+from website.core.errors import PermissionPasswordError, ResourceNotFoundError, ResourcePermissionError
+from website.core.helpers import validate_ids_as_list, extract_key
+from website.models import Folder, FolderLockScope, Subtitle, Moment, VideoTrack, VideoMetadata, SubtitleTrack, AudioTrack, Fragment, FolderHashWork
 from website.models.file_related_models import RawMetadata, PhotoMetadata, Tag, MediaPosition
-from website.models.mixin_models import ItemState
-from website.queries.builders import build_folder_content, build_breadcrumbs, calculate_size, calculate_file_and_folder_count, build_file_path
-from website.queries.selectors import get_trash_files_and_folders, check_if_bots_exists
-from website.services import cache_service, search_service
+from website.queries.builders import build_breadcrumbs, build_file_path, build_download_folder_listing
+from website.queries.selectors import check_if_bots_exists
+from website.services import attachment_service
+from website.services import cache_service
+from website.services import search_service
+from website.auth.permissions.engine import permissions
+from website.queries.listing import load_entries, load_trash_rows
+from website.services import user_service
+
+
+def _inputs(request):
+    return PrincipalFactory.from_authenticated_request(request), extract_resource_credentials(request)
 
 
 @api_view(['GET'])
 @throttle_classes([defaultAuthUserThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
-@extract_folder()
-@check_resource_permissions(default_checks, resource_key="folder_obj")
-def get_folder_info(request, folder_obj: Folder):
-    # todo optimize this
-    folder_content = cache_service.get_folder_content(folder_obj)
+def get_folder_info(request, folder_id):
+    principal, credentials = _inputs(request)
+    authorized = permissions.authorize(ResourceAction.READ_CHILDREN, principal, folder_id, credentials)
+    authorized_folder = authorized.root[0]
+    folder_obj = authorized_folder.resource
+    breadcrumbs = build_breadcrumbs(authorized)
 
-    if folder_content is None:
-        folder_content = build_folder_content(folder_obj)
-        cache_service.set_folder_content(folder_obj, folder_content)
-
-    folder_content = folder_content
-    breadcrumbs = build_breadcrumbs(folder_obj)
-
+    signature_epoch = int(time.time() // SIGNED_URL_EXPIRY_SECONDS)
     unsigned_payload = {
-        "folder": folder_content,
+        "resource_version": folder_obj.resource_version,
+        "listing_version": folder_obj.listing_version,
         "breadcrumbs": breadcrumbs,
-        "_signature_epoch": int(time.time() // SIGNED_URL_EXPIRY_SECONDS)
+        "_signature_epoch": signature_epoch
     }
-
-    unsigned_json = json.dumps(unsigned_payload, sort_keys=True)
-
-    etag_value = hashlib.md5(unsigned_json.encode()).hexdigest()
+    etag_value = hashlib.md5(json.dumps(unsigned_payload, sort_keys=True).encode()).hexdigest()
 
     request_etag = request.headers.get("If-None-Match")
     if request_etag:
@@ -71,7 +66,28 @@ def get_folder_info(request, folder_obj: Folder):
 
         return response
 
-    for file in folder_content["children"]:
+    cached_payload = cache_service.get_folder_content(folder_obj)
+    if cached_payload is None:
+        children = load_entries(authorized_folder.row, authorized_folder.state)
+        folder_content = FolderSerializer.serialize_object(folder_obj, authorized_folder.state)
+        folder_rows = {str(row["id"]): row for row in load_folder_displays(
+            (child for child in children if isinstance(child, Folder)),
+            inherited_state=authorized_folder.state,
+        )}
+        folder_content["children"] = [
+            FolderSerializer.serialize_dict(folder_rows[str(child.id)]) if isinstance(child, Folder)
+            else FileSerializer.serialize_dict(child, sign_urls=False)
+            for child in children
+        ]
+
+        cached_payload = {
+            "folder": folder_content,
+            "breadcrumbs": breadcrumbs
+        }
+        cache_service.set_folder_content(folder_obj, cached_payload)
+
+    response_payload = deepcopy(cached_payload)
+    for file in response_payload["folder"]["children"]:
         download_path = file.get("_download_path")
         thumbnail_path = file.get("_thumbnail_path")
 
@@ -83,11 +99,6 @@ def get_folder_info(request, folder_obj: Folder):
 
         file.pop("_download_path", None)
         file.pop("_thumbnail_path", None)
-
-    response_payload = {
-        "folder": folder_content,
-        "breadcrumbs": breadcrumbs
-    }
 
     response = HttpResponse(
         json.dumps(response_payload),
@@ -103,182 +114,190 @@ def get_folder_info(request, folder_obj: Folder):
 
 @api_view(['GET'])
 @throttle_classes([defaultAuthUserThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
-@extract_file()
-@check_resource_permissions(default_checks, resource_key="file_obj")
-def get_file_info(request, file_obj: File):
-    file_content = FileSerializer.serialize_object(file_obj)
+@permission_classes([IsAuthenticated])
+def get_file_info(request, file_id):
+    principal, credentials = _inputs(request)
+    file_obj = permissions.authorize(ResourceAction.DOWNLOAD_SELECTED, principal, file_id, credentials, resource_type=ResourceType.FILE).items[0].resource
+    file_content = FileSerializer.serialize_dict(load_file_display(file_obj.id, file_obj.owner_id))
     return JsonResponse(file_content)
 
 
 @api_view(['GET'])
 @throttle_classes([defaultAuthUserThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
-@extract_folder()
-@check_resource_permissions(default_checks, resource_key="folder_obj")
+@permission_classes([IsAuthenticated])
 @vary_on_headers("x-resource-password")
-@cache_page(60 * 1)
-def get_usage(request, folder_obj: Folder):
-    key = cache_service.get_total_used_size_key(request.user.id)
-    total_used_size = cache.get(key)
-    if not total_used_size:
-        file_used = File.objects.filter(owner=request.user, inTrash=False, state=ItemState.ACTIVE, parent__inTrash=False).aggregate(Sum('size'))['size__sum'] or 0
-        thumbnail_used = Thumbnail.objects.filter(file__owner=request.user, file__state=ItemState.ACTIVE, file__parent__inTrash=False, file__inTrash=False).aggregate(Sum('size'))[
-                             'size__sum'] or 0
-        moment_used = Moment.objects.filter(file__owner=request.user, file__state=ItemState.ACTIVE, file__parent__inTrash=False, file__inTrash=False).aggregate(Sum('size'))['size__sum'] or 0
-        subtitle_used = Subtitle.objects.filter(file__owner=request.user, file__state=ItemState.ACTIVE, file__parent__inTrash=False, file__inTrash=False).aggregate(Sum('size'))[
-                            'size__sum'] or 0
-
-        total_used_size = file_used + thumbnail_used + moment_used + subtitle_used
-        cache.set(key, total_used_size, 60)
-
-    if folder_obj.parent:
-        folder_used_size = calculate_size(folder_obj)
-    else:
-        folder_used_size = total_used_size
-
-    return JsonResponse({"total": total_used_size, "used": folder_used_size}, status=200)
+def get_usage(request, folder_id):
+    principal, credentials = _inputs(request)
+    folder_obj = permissions.authorize(ResourceAction.READ, principal, folder_id, credentials, resource_type=ResourceType.FOLDER).items[0].resource
+    root = folder_obj if folder_obj.parent_id is None else Folder.objects.only("visible_descendant_file_size").get(owner_id=principal.user_id, parent__isnull=True)
+    return JsonResponse({
+        "total": root.visible_descendant_file_size,
+        "used": folder_obj.visible_descendant_file_size,
+    }, status=200)
 
 
 @api_view(['GET'])
 @throttle_classes([defaultAuthUserThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
-@extract_item()
-@check_resource_permissions(default_checks - CheckTrash, resource_key="item_obj")
-def fetch_additional_info(request, item_obj):
-    isTrash = validate_key(request.GET, "isTrash", bool, default=False, converter=param_to_bool)
+@permission_classes([IsAuthenticated])
+def fetch_additional_info(request, item_id):
+    principal, credentials = _inputs(request)
+    authorized_item = permissions.authorize(
+        ResourceAction.READ_ITEM_METADATA,
+        principal,
+        item_id,
+        credentials,
+    ).items[0]
+    item_obj = authorized_item.resource
 
-    if isinstance(item_obj, Folder):
-        folder_used_size = calculate_size(item_obj, includeTrash=isTrash)
-        folder_count, file_count = calculate_file_and_folder_count(item_obj, includeTrash=isTrash)
-        return JsonResponse({"folder_size": folder_used_size, "folder_count": folder_count, "file_count": file_count}, status=200)
+    if authorized_item.row["kind"] == ResourceType.FOLDER:
+        counters = Folder.objects.filter(id=item_obj.id, owner_id=item_obj.owner_id).values(
+            "visible_descendant_file_size",
+            "visible_descendant_folder_count",
+            "visible_descendant_file_count",
+        ).get()
+        response = JsonResponse({
+            "size": counters["visible_descendant_file_size"],
+            "folder_count": counters["visible_descendant_folder_count"],
+            "file_count": counters["visible_descendant_file_count"],
+        }, status=200)
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+    if item_obj.type == "Video":
+        tracks = []
+
+        for track in VideoTrack.objects.filter(video_metadata__file=item_obj):
+            tracks.append(VideoTrackSerializer.serialize_object(track))
+
+        for track in AudioTrack.objects.filter(video_metadata__file=item_obj):
+            tracks.append(AudioTrackSerializer.serialize_object(track))
+
+        for track in SubtitleTrack.objects.filter(video_metadata__file=item_obj):
+            tracks.append(SubtitleTrackSerializer.serialize_object(track))
+        try:
+            metadata = VideoMetadata.objects.get(file=item_obj)
+        except VideoMetadata.DoesNotExist:
+            raise ResourceNotFoundError("No video metadata for this file :(")
+
+        metadata_dict = {
+            "tracks": tracks, "is_fragmented": metadata.is_fragmented, "is_progressive": metadata.is_progressive,
+            "has_moov": metadata.has_moov, "has_IOD": metadata.has_IOD, "brands": metadata.brands, "mime": metadata.mime,
+        }
+        return JsonResponse(metadata_dict, status=200)
+
+    elif item_obj.type == "Raw image":
+        try:
+            raw_metadata = RawMetadata.objects.get(file=item_obj)
+            metadata_dict = RawMetadataSerializer.serialize_object(raw_metadata)
+            return JsonResponse(metadata_dict, status=200)
+        except RawMetadata.DoesNotExist:
+            raise ResourceNotFoundError("No raw metadata for this file :(")
+
+    elif item_obj.type == "Image":
+        try:
+            photo_metadata = PhotoMetadata.objects.get(file=item_obj)
+            photo_metadata = PhotoMetadataSerializer.serialize_object(photo_metadata)
+            return JsonResponse(photo_metadata, status=200)
+        except PhotoMetadata.DoesNotExist:
+            raise ResourceNotFoundError("No photo metadata for this file :(")
 
     else:
-        if item_obj.type == "Video":
-            tracks = []
-
-            for track in VideoTrack.objects.filter(video_metadata__file=item_obj):
-                tracks.append(VideoTrackSerializer.serialize_object(track))
-
-            for track in AudioTrack.objects.filter(video_metadata__file=item_obj):
-                tracks.append(AudioTrackSerializer.serialize_object(track))
-
-            for track in SubtitleTrack.objects.filter(video_metadata__file=item_obj):
-                tracks.append(SubtitleTrackSerializer.serialize_object(track))
-            try:
-                metadata = VideoMetadata.objects.get(file=item_obj)
-            except VideoMetadata.DoesNotExist:
-                raise ResourceNotFoundError("No video metadata for this file :(")
-
-            metadata_dict = {
-                "tracks": tracks, "is_fragmented": metadata.is_fragmented, "is_progressive": metadata.is_progressive,
-                "has_moov": metadata.has_moov, "has_IOD": metadata.has_IOD, "brands": metadata.brands, "mime": metadata.mime,
-            }
-            return JsonResponse(metadata_dict, status=200)
-
-        elif item_obj.type == "Raw image":
-            try:
-                raw_metadata = RawMetadata.objects.get(file=item_obj)
-                metadata_dict = RawMetadataSerializer.serialize_object(raw_metadata)
-                return JsonResponse(metadata_dict, status=200)
-            except RawMetadata.DoesNotExist:
-                raise ResourceNotFoundError("No raw metadata for this file :(")
-
-        elif item_obj.type == "Image":
-            try:
-                photo_metadata = PhotoMetadata.objects.get(file=item_obj)
-                photo_metadata = PhotoMetadataSerializer.serialize_object(photo_metadata)
-                return JsonResponse(photo_metadata, status=200)
-            except PhotoMetadata.DoesNotExist:
-                raise ResourceNotFoundError("No photo metadata for this file :(")
-
-        else:
-            raise ResourceNotFoundError("Wrong item type.")
+        raise ResourcePermissionError("Wrong item type")
 
 
 @api_view(['POST'])
 @throttle_classes([SearchThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
+@permission_classes([IsAuthenticated])
 def search(request):
-    data = search_service.perform_search(request)
+    principal, credentials = _inputs(request)
+    data = search_service.perform_search(principal, request.data, credentials)
     return JsonResponse(data, safe=False)
 
 
 @api_view(['GET'])
 @throttle_classes([defaultAuthUserThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
+@permission_classes([IsAuthenticated])
 def get_trash(request):
-    files, folders = get_trash_files_and_folders(request.user)
+    principal = PrincipalFactory.from_authenticated_request(request)
+    user_service.authorize_user(principal, "read")
+    files, folders = load_trash_rows(principal.user_id)
 
-    file_dicts = [FileSerializer.serialize_tuple(file) for file in files]
-    folder_dicts = [FolderSerializer.serialize_object(folder) for folder in folders]
+    file_dicts = [FileSerializer.serialize_dict(file) for file in files]
+    folder_dicts = [FolderSerializer.serialize_dict(folder) for folder in folders]
 
     return JsonResponse({"trash": file_dicts + folder_dicts})
 
 
 @api_view(['GET'])
 @throttle_classes([FolderPasswordThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
-@extract_item()
-@check_resource_permissions([CheckOwnership, CheckIpPrivateOrAllowedIfResourceLocked], resource_key="item_obj")
-def check_password(request, item_obj):
-    password = request.headers.get("X-Resource-Password")
+@permission_classes([IsAuthenticated])
+def check_password(request, item_id):
+    principal, credentials = _inputs(request)
+    with transaction.atomic():
+        try:
+            authorized = permissions.authorize(ResourceAction.VERIFY_LOCK_CREDENTIAL, principal, item_id, credentials)
+        except PermissionPasswordError as exception:
+            raise ResourcePermissionError("Password is incorrect") from exception
+        lock_id = authorized.items[0].state.lock_id
+        scope = FolderLockScope.objects.select_for_update().filter(folder_id=lock_id, owner_id=principal.user_id).first()
 
-    if item_obj.password == password:
-        return HttpResponse(status=204)
-
-    raise ResourcePermissionError("Folder password is incorrect")
+        # Recheck while holding the lock: a concurrent password rotation must
+        # not let an old password retrieve the newly generated event key.
+        if scope is None or not password_matches(credentials.for_policy(lock_id), scope.password):
+            raise ResourcePermissionError("Password is incorrect")
+        event_key = scope.event_key
+    response = JsonResponse({"lockFrom": lock_id, "eventKey": event_key})
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @api_view(['GET'])
 @throttle_classes([defaultAuthUserThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
-@extract_file()
-@check_resource_permissions(default_checks, resource_key="file_obj")
-def get_moments(request, file_obj: File):
+@permission_classes([IsAuthenticated])
+def get_moments(request, file_id):
+    principal, credentials = _inputs(request)
+    file_obj = permissions.authorize(ResourceAction.DOWNLOAD_SELECTED, principal, file_id, credentials, resource_type=ResourceType.FILE).items[0].resource
     moments = Moment.objects.filter(file=file_obj).all()
     return JsonResponse(MomentSerializer.serialize_objects(moments), safe=False)
 
 
 @api_view(['GET'])
 @throttle_classes([defaultAuthUserThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
-@extract_file()
-@check_resource_permissions(default_checks, resource_key="file_obj")
-def get_tags(request, file_obj: File):
+@permission_classes([IsAuthenticated])
+def get_tags(request, file_id):
+    principal, credentials = _inputs(request)
+    file_obj = permissions.authorize(ResourceAction.READ, principal, file_id, credentials, resource_type=ResourceType.FILE).items[0].resource
     return JsonResponse(TagSerializer.serialize_objects(file_obj.tags.all()), safe=False)
 
 
 @api_view(['GET'])
 @throttle_classes([defaultAuthUserThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
-@extract_file()
-@check_resource_permissions(default_checks, resource_key="file_obj")
-def get_subtitles(request, file_obj: File):
+@permission_classes([IsAuthenticated])
+def get_subtitles(request, file_id):
+    principal, credentials = _inputs(request)
+    file_obj = permissions.authorize(ResourceAction.DOWNLOAD_SELECTED, principal, file_id, credentials, resource_type=ResourceType.FILE).items[0].resource
     subtitles = Subtitle.objects.filter(file=file_obj)
     return JsonResponse(SubtitleSerializer.serialize_objects(subtitles), safe=False)
 
 
 @api_view(['GET'])
 @throttle_classes([defaultAuthUserThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
+@permission_classes([IsAuthenticated])
 def get_all_tags(request):
-    tags = Tag.objects.filter(owner=request.user)
-    return JsonResponse(TagSerializer.serialize_objects(tags), safe=False)
+    user = user_service.authorize_user(PrincipalFactory.from_authenticated_request(request), "read")
+    return JsonResponse(TagSerializer.serialize_objects(Tag.objects.filter(owner=user)), safe=False)
 
 
 @api_view(["POST"])
 @throttle_classes([defaultAuthUserThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
+@permission_classes([IsAuthenticated])
 def get_files_media_position(request):
     ids = extract_key(request.data, "ids")
     validate_ids_as_list(ids, max_length=100)
 
-    files = File.objects.filter(id__in=ids)
-    item_ids = []
-    for file in files:
-        check_resource_perms(request=request, resource=file, checks=default_checks)
-        item_ids.append(file.id)
+    principal, credentials = _inputs(request)
+    files = tuple(item.resource for item in permissions.authorize(ResourceAction.READ, principal, file_ids=ids, credentials=credentials).items)
+    item_ids = [file.id for file in files]
 
     media_positions = MediaPosition.objects.filter(file_id__in=item_ids).values_list("timestamp", "modified_at", "file_id")
     data = [MediaPositionSerializer.serialize_tuple(pos) for pos in media_positions]
@@ -287,62 +306,23 @@ def get_files_media_position(request):
 
 @api_view(["GET"])
 @throttle_classes([defaultAuthUserThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
-@extract_item()
-@check_resource_permissions(default_checks, resource_key="item_obj")
-def ultra_download_files_metadata(request, item_obj):
-    if isinstance(item_obj, File):
-        files = File.objects.filter(pk=item_obj.pk)
-    else:
-        base_folder: Folder = item_obj
-
-        files = base_folder.get_all_files().filter(
-            inTrash=False,
-            state=ItemState.ACTIVE,
-            parent__inTrash=False,
-        )
-
-        folders = base_folder.get_all_subfolders().filter(
-            inTrash=False,
-            state=ItemState.ACTIVE,
-            parent__inTrash=False,
-        )
-
-        for folder in folders.iterator():
-            check_resource_perms(request, folder, default_checks)
-
-    files = files.values_list("id", "name", "size", "crc", "encryption_method", "parent__lockFrom_id", "key", "iv")
-
-    response_data = [
-        {
-            "id": file_id,
-            "name": name,
-            "size": size,
-            "crc": crc,
-            "encryption_method": encryption_method,
-            "lockFrom": lock_from_id,
-            **(
-                {
-                    "key": base64.b64encode(key).decode("ascii"),
-                    "iv": base64.b64encode(iv).decode("ascii"),
-                }
-                if encryption_method != EncryptionMethod.Not_Encrypted.value
-                else {}
-            ),
-        }
-        for file_id, name, size, crc, encryption_method, lock_from_id, key, iv in files
-    ]
-
-    return JsonResponse(response_data, safe=False)
+@permission_classes([IsAuthenticated])
+def ultra_download_files_metadata(request, item_id):
+    principal, credentials = _inputs(request)
+    selected = permissions.authorize(ResourceAction.DOWNLOAD_SELECTED, principal, item_id, credentials,
+                                     resource_type=ResourceType.FOLDER).items[0]
+    return JsonResponse(build_download_folder_listing(selected.resource, selected.state.lock_id))
 
 @api_view(["GET"])
 @throttle_classes([defaultAuthUserThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
-@extract_folder(source="GET", optional=True)
-@check_resource_permissions(default_checks, resource_key="folder_obj", optional=True)
-@extract_file()
-@check_resource_permissions(default_checks, resource_key="file_obj")
-def ultra_download_file_fragments_metadata(request, file_obj, folder_obj: Optional[Folder]):
+@permission_classes([IsAuthenticated])
+def ultra_download_file_fragments_metadata(request, file_id):
+    principal, credentials = _inputs(request)
+    file_obj = permissions.authorize(ResourceAction.DOWNLOAD_SELECTED, principal, file_id, credentials, resource_type=ResourceType.FILE).items[0].resource
+    folder_id = request.GET.get("folder_id")
+    folder_obj = None
+    if folder_id:
+        folder_obj = permissions.authorize(ResourceAction.DOWNLOAD_SELECTED, principal, folder_id, credentials, resource_type=ResourceType.FOLDER).items[0].resource
     fragments = (
         Fragment.objects
         .filter(file_id=file_obj.id)
@@ -377,13 +357,14 @@ def ultra_download_file_fragments_metadata(request, file_obj, folder_obj: Option
 
 @api_view(['GET'])
 @throttle_classes([MediaThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
+@permission_classes([IsAuthenticated])
 def get_fragment_url_view(request, fragment_id):
+    principal, credentials = _inputs(request)
+    fragment = Fragment.objects.select_related("file", "channel").get(
+        id=fragment_id, file__owner_id=principal.user_id,
+    )
+    file = permissions.authorize(ResourceAction.DOWNLOAD_SELECTED, principal, str(fragment.file_id), credentials, resource_type=ResourceType.FILE).items[0].resource
     check_if_bots_exists(request.user)
-    fragment = Fragment.objects.get(id=fragment_id)
-
-    file = fragment.file
-    check_resource_perms(request, file, default_checks)
 
     url = attachment_service.get_attachment_url(request.user, fragment, file)
     return JsonResponse({"url": url})
@@ -391,73 +372,27 @@ def get_fragment_url_view(request, fragment_id):
 
 @api_view(['GET'])
 @throttle_classes([defaultAuthUserThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
-@extract_folder()
-@check_resource_permissions(default_checks, resource_key="folder_obj")
-@cache_page(60 * 1)
-def get_folder_file_stats(request, folder_obj):
-    files_qs = folder_obj.get_all_files().filter(owner=request.user, inTrash=False, parent__inTrash=False)
-
-    # Annotate lock-related fields
-    files_qs = files_qs.annotate(
-        is_locked=Case(
-            When(parent__password__isnull=False, then=Value(True)),
-            default=Value(False),
-            output_field=BooleanField()
-        ),
-        lockFrom_id=F("parent__lockFrom__id")
-    )
-
-    # Annotate type: 'hidden' properly
-    qs = (
-        files_qs
-        .annotate(file_type=Case(
-            When(Q(is_locked=True) & ~Q(lockFrom_id=folder_obj.id), then=Value('hidden')),
-            default=F('type'),
-            output_field=CharField()
-        ))
-        .values('file_type')
-        .annotate(count=Count('id'), total_size=Sum('size'))
-        .order_by('file_type')
-    )
-
-    result = {
-        row['file_type']: {
-            "count": None if row['file_type'] == "hidden" else row['count'],
-            "total_size": row['total_size']
-        }
-        for row in qs
-    }
-
-    return JsonResponse(result, safe=False)
+@permission_classes([IsAuthenticated])
+def get_folder_file_stats(request, folder_id):
+    principal, credentials = _inputs(request)
+    folder = permissions.authorize(ResourceAction.READ, principal, folder_id, credentials, resource_type=ResourceType.FOLDER).items[0].resource
+    result = {file_type: {"count": bucket["count"], "total_size": bucket["size"]}
+              for file_type, bucket in sorted(folder.visible_file_stats.items())}
+    return JsonResponse(result)
 
 
 @api_view(["GET"])
 @throttle_classes([SyncerThrottle])
-@permission_classes([IsAuthenticated & ReadPerms])
-@extract_folder()
-@check_resource_permissions(default_checks, resource_key="folder_obj")
-def get_folder_hash(request, folder_obj: Folder):
-    subfolders = folder_obj.get_all_subfolders(include_self=True).filter(inTrash=False)
-
-    folder_entries = list(subfolders.values("id", "name", "parent_id", "last_modified_at"))
-
-    hash_version = _get_folder_hash_cache_version(folder_entries)
-    cached_hash = cache_service.get_folder_hash(folder_obj.id, hash_version)
-
-    if cached_hash is not None:
-        return JsonResponse({"hash": cached_hash})
-
-    file_entries = list(
-        File.objects
-        .filter(parent__in=subfolders, inTrash=False)
-        .distinct()
-        .values("id", "name", "crc", "parent_id")
-    )
-
-    digest = _get_folder_content_hash(folder_obj.id, folder_entries, file_entries)
-
-    cache_service.set_folder_hash(folder_obj.id, hash_version, digest)
-
-    return JsonResponse({"hash": digest})
-
+@permission_classes([IsAuthenticated])
+def get_folder_hash(request, folder_id):
+    principal, credentials = _inputs(request)
+    folder_obj = permissions.authorize(
+        ResourceAction.READ_FOLDER_HASH,
+        principal,
+        folder_id,
+        credentials,
+        resource_type=ResourceType.FOLDER,
+    ).items[0].resource
+    if folder_obj.subtree_hash is None or folder_obj.hash_input_generation != folder_obj.hash_computed_generation:
+        return JsonResponse({"status": "pending"}, status=202)
+    return JsonResponse({"hash": folder_obj.subtree_hash})

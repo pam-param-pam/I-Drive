@@ -4,7 +4,20 @@
          <h1>&#8205;{{ text }}&#8205;</h1>
          <div v-if="error" class="wrong">{{ error }}</div>
 
-         <div v-if="qrMode && !createMode" class="qr-container">
+         <div v-if="twoFactorRequired" class="two-factor-login">
+            <TwoFactorCodeInput
+               v-model="twoFactorCode"
+               :placeholder="$t('login.twoFactorCode')"
+               autofocus
+            />
+            <input
+               :disabled="operationInProgress || !twoFactorCode"
+               :value="$t('login.verifyTwoFactor')"
+               type="submit"
+            />
+         </div>
+
+         <div v-else-if="qrMode && !createMode" class="qr-container">
             <div v-if="qrSessionId" class="qr-box">
                <VueQrcode
                   :options="{ width: 200, margin: 2}"
@@ -58,11 +71,12 @@ import throttle from "lodash.throttle"
 import { isMobile, onceAtATime } from "@/utils/common.js"
 import { validateLogin } from "@/utils/auth"
 import VueQrcode from "@chenfengyuan/vue-qrcode"
+import TwoFactorCodeInput from "@/components/TwoFactorCodeInput.vue"
 import { createQrSession } from "@/api/auth.js"
 
 export default {
    name: "login",
-   components: { VueQrcode },
+   components: { VueQrcode, TwoFactorCodeInput },
 
    computed: {
       ...mapState(useMainStore, ["user"]),
@@ -93,6 +107,8 @@ export default {
          qrSessionId: null,
          qrExpireAt: null,
          qrSessionUser: "",
+         twoFactorRequired: false,
+         twoFactorCode: "",
          error: "",
          username: "",
          password: "",
@@ -142,14 +158,39 @@ export default {
 
    methods: {
       toggleMode() {
+         this.clearTwoFactor()
          this.createMode = !this.createMode
          this.error = ""
       },
       async toggleQRMode() {
+         this.clearTwoFactor()
          this.qrMode = !this.qrMode
+         this.error = ""
          if (this.qrMode) {
             await this.refreshQrSession()
          }
+      },
+
+      clearTwoFactor() {
+         this.twoFactorRequired = false
+         this.twoFactorCode = ""
+         this.password = ""
+      },
+
+      loginErrorMessage(error) {
+         const response = error.response
+         if (!response) return this.$t(error.request ? "errors.connection" : "login.unknownError")
+         if (response.status === 429) {
+            const seconds = Number.parseFloat(response.headers?.["x-ratelimit-reset-after"] ?? response.headers?.["retry-after"] ?? response.data?.retry_after)
+            return Number.isFinite(seconds) && seconds > 0
+               ? this.$t("login.tooManyRequests", { seconds: Math.ceil(seconds) })
+               : this.$t("errors.rateLimitExceeded")
+         }
+         const key = response.data?.error
+         if (typeof key === "string" && key.startsWith("errors.") && this.$te(key)) return this.$t(key)
+         if (response.status === 403) return this.$t("login.notAllowed")
+         if (response.status >= 500) return this.$t("login.unexpectedError")
+         return this.$t("login.unknownError")
       },
 
       async refreshQrSession() {
@@ -310,7 +351,13 @@ export default {
             if (this.createMode) {
                await auth.signup(this.username, this.password)
             } else {
-               await auth.login(this.username, this.password)
+               const loginData = await auth.login(this.username, this.password, this.twoFactorCode)
+               if (loginData?.two_factor_required) {
+                  this.twoFactorRequired = true
+                  this.twoFactorCode = ""
+                  return
+               }
+               this.clearTwoFactor()
             }
             if (redirect === "" || redirect === undefined || redirect === null) {
                redirect = `/files/${this.user.root}`
@@ -319,20 +366,8 @@ export default {
 
             await this.$router.replace({ path: redirect })
          } catch (e) {
-            if (e.status === 409) {
-               this.error = this.$t("login.usernameTaken")
-            } else if (e.status === 400) {
-               this.error = this.$t("login.wrongCredentials")
-            } else if (e.status === 500) {
-               this.error = this.$t("login.unexpectedError")
-            } else if (e.status === 429) {
-               this.error = this.$t("login.tooManyRequests", { seconds: Math.round(e.response.headers["x-ratelimit-reset-after"]) })
-            } else if (e.status === 403) {
-               this.error = this.$t("login.notAllowed")
-            } else {
-               this.error = this.$t("login.unknownError")
-               alert(e)
-            }
+            if (e.response?.data?.error === "errors.invalidCredentials") this.clearTwoFactor()
+            this.error = this.loginErrorMessage(e)
          } finally {
             this.operationInProgress = false
          }

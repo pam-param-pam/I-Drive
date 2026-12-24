@@ -38,6 +38,7 @@ self.onmessage = async (event) => {
             filesList,
             uploadId,
             encryptionMethod,
+            endToEndEncryption,
             parentPassword,
             lockFrom
          } = ctx
@@ -76,6 +77,7 @@ self.onmessage = async (event) => {
                uploadId,
                path,
                encryptionMethod,
+               endToEndEncryption,
                size,
                name,
                frontendId,

@@ -92,6 +92,8 @@ export class DiscordResponseStage extends PipelineWorker {
             iv: fileState.iv,
             key: fileState.key,
             crc: 0,
+            end_to_end_encryption: fileObj.endToEndEncryption,
+            ...(fileObj.e2eeMetadata || {}),
             fragments: [],
             photoMetadata: fileState.photoMetadata,
             rawMetadata: fileState.rawMetadata
@@ -118,7 +120,7 @@ export class DiscordResponseStage extends PipelineWorker {
       const fileState = this.uploadRuntime.getFileState(fileObj.frontendId)
 
       if (attachment.type === attachmentType.file) {
-         backendState.crc = (fileState.crc >>> 0)
+         backendState.crc = fileState.crc >>> 0
 
          backendState.fragments.push({
             fragment_sequence: attachment.fragmentSequence,

@@ -1,21 +1,43 @@
 from django.contrib.auth.models import User
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from website.config import MAX_NUMBER_OF_CHANNELS
-from website.constants import EncryptionMethod, EventCode, ClientsideDecryptionMethod
-from website.core.dataModels.http import RequestContext
-from website.core.errors import BadRequestError
+from website.constants import EncryptionMethod, EventCode, ClientsideDecryptionMethod, MAX_CONCURRENT_UPLOAD_REQUESTS
+from website.core.http.context import RequestContext
+from website.core.errors import BadRequestError, MalformedDatabaseState, ResourceNotFoundError, ResourcePermissionError
 from website.core.helpers import validate_key, validate_value, validate_ids_as_list
 from website.discord.Discord import discord
 from website.discord.DiscordHelper import DiscordHelperService
-from website.models import UserSettings, DiscordSettings, Webhook, Channel, Bot, File
+from website.models import UserSettings, UserPerms, DiscordSettings, Webhook, Channel, Bot, File
 from website.models.mixin_models import ItemState
 from website.models.other_models import Notification, NotificationType, NotificationKind
+from website.auth.permissions import UserPrincipal
 from website.queries.selectors import query_attachments
 from website.websockets.utils import send_event
 
 
-def update_user_settings(user, data: dict) -> UserSettings:
+def _authorized_user(principal: UserPrincipal, *capabilities: str, allow_global_lock=False) -> User:
+    if not isinstance(principal, UserPrincipal):
+        raise TypeError("User access requires a user principal")
+    user = User.objects.filter(id=principal.user_id).first()
+    if user is None:
+        raise ResourceNotFoundError()
+    perms = UserPerms.objects.filter(user_id=user.id).first()
+    if perms is None:
+        raise MalformedDatabaseState("User permissions are missing")
+    if perms.globalLock and not allow_global_lock:
+        raise ResourcePermissionError("Account is locked")
+    if not perms.admin and not all(getattr(perms, capability) for capability in capabilities):
+        raise ResourcePermissionError("Account capability is missing")
+    return user
+
+
+def authorize_user(principal: UserPrincipal, *capabilities: str, allow_global_lock=False) -> User:
+    return _authorized_user(principal, *capabilities, allow_global_lock=allow_global_lock)
+
+
+def update_user_settings(principal: UserPrincipal, data: dict) -> UserSettings:
+    user = _authorized_user(principal, "settings_modify")
     settings = UserSettings.objects.get(user=user)
 
     locale = validate_key(data, "locale", str, default=None)
@@ -30,6 +52,7 @@ def update_user_settings(user, data: dict) -> UserSettings:
     subfolders_in_shares = validate_key(data, "subfoldersInShares", bool, default=None)
     keep_creation_timestamp = validate_key(data, "keepCreationTimestamp", bool, default=None)
     encryption_method = validate_key(data, "encryptionMethod", int, default=None)
+    end_to_end_encryption = validate_key(data, "endToEndEncryption", bool, default=None)
     theme = validate_key(data, "theme", str, default=None)
     clientside_decryption_method = validate_key(data, "clientsideDecryptionMethod", int, default=None)
 
@@ -57,16 +80,21 @@ def update_user_settings(user, data: dict) -> UserSettings:
     if encryption_method is not None:
         try:
             EncryptionMethod(encryption_method)
-        except Exception:
-            raise BadRequestError("Invalid encryption method")
+        except ValueError as exception:
+            raise BadRequestError("Invalid encryption method") from exception
         settings.encryption_method = encryption_method
 
     if clientside_decryption_method is not None:
         try:
             ClientsideDecryptionMethod(clientside_decryption_method)
-        except Exception:
-            raise BadRequestError("Invalid clientside decryption method")
+        except ValueError as exception:
+            raise BadRequestError("Invalid clientside decryption method") from exception
         settings.clientside_decryption_method = clientside_decryption_method
+
+    if end_to_end_encryption is not None:
+        settings.end_to_end_encryption = end_to_end_encryption
+    if settings.end_to_end_encryption and settings.encryption_method == EncryptionMethod.Not_Encrypted.value:
+        raise BadRequestError("End to end encryption requires normal file encryption")
 
     # ---- SIMPLE ASSIGNMENTS ----
 
@@ -84,13 +112,16 @@ def update_user_settings(user, data: dict) -> UserSettings:
         settings.subfolders_in_shares = subfolders_in_shares
     if keep_creation_timestamp is not None:
         settings.keep_creation_timestamp = keep_creation_timestamp
-    if concurrent_upload_requests:
+    if concurrent_upload_requests is not None:
+        if isinstance(concurrent_upload_requests, bool) or not 1 <= concurrent_upload_requests <= MAX_CONCURRENT_UPLOAD_REQUESTS:
+            raise BadRequestError(f"Concurrent upload requests must be between 1 and {MAX_CONCURRENT_UPLOAD_REQUESTS}")
         settings.concurrent_upload_requests = concurrent_upload_requests
 
     settings.save()
     return settings
 
-def create_new_channel_and_webhooks(user: User) -> tuple[Channel, list[Webhook]]:
+def create_new_channel_and_webhooks(principal: UserPrincipal) -> tuple[Channel, list[Webhook]]:
+    user = _authorized_user(principal, "discord_modify")
     with transaction.atomic():
         settings = DiscordSettings.objects.select_for_update(nowait=True).get(user=user)
 
@@ -126,7 +157,8 @@ def create_new_channel_and_webhooks(user: User) -> tuple[Channel, list[Webhook]]
 
     return channel_obj, webhook_objs
 
-def delete_webhook(user: User, webhook_id: str) -> None:
+def delete_webhook(principal: UserPrincipal, webhook_id: str) -> None:
+    user = _authorized_user(principal, "discord_modify")
     with transaction.atomic():
         webhook = Webhook.objects.select_for_update().get(discord_id=webhook_id, owner=user)
         if query_attachments(author_id=webhook.discord_id):
@@ -151,7 +183,8 @@ def delete_webhook(user: User, webhook_id: str) -> None:
     discord.remove_user_state(user)
 
 
-def add_bot(user: User, token: str) -> Bot:
+def add_bot(principal: UserPrincipal, token: str) -> Bot:
+    user = _authorized_user(principal, "discord_modify")
     if Bot.objects.filter(token=token, owner=user).exists():
         raise BadRequestError("Bot with this token already exists!")
 
@@ -162,18 +195,23 @@ def add_bot(user: User, token: str) -> Bot:
         raise BadRequestError("No primary bot found.")
 
     info = DiscordHelperService(primary_bot.token).add_bot(settings.guild_id, settings.role_id, token)
-    bot = Bot(
-        token=token,
-        discord_id=info.id,
-        name=info.name,
-        owner=user,
-    )
+    try:
+        bot = Bot.objects.create(
+            token=token,
+            discord_id=info.id,
+            name=info.name,
+            owner=user,
+        )
+    except IntegrityError:
+        if Bot.objects.filter(discord_id=info.id).exists():
+            raise BadRequestError("This Discord bot is already registered.") from None
+        raise
 
-    bot.save()
     discord.remove_user_state(user)
     return bot
 
-def delete_bot(user: User, bot_id: str) -> None:
+def delete_bot(principal: UserPrincipal, bot_id: str) -> None:
+    user = _authorized_user(principal, "discord_modify")
     primary_bot = Bot.objects.filter(owner=user, primary=True).first()
     if not primary_bot:
         raise BadRequestError("No primary bot found.")
@@ -191,15 +229,13 @@ def delete_bot(user: User, bot_id: str) -> None:
     if bot.primary:
         raise BadRequestError("Cannot remove primary bot.")
 
-    if query_attachments(author_id=bot.discord_id):
-        raise BadRequestError("Cannot remove bot. There are files associated with this bot")
-
     DiscordHelperService(bot_token).delete_bot(bot_id=bot_id, guild_id=guild_id, role_id=role_id)
 
     bot.delete()
     discord.remove_user_state(user)
 
-def reenable_credential(user: User, credential_id: str) -> None:
+def reenable_credential(principal: UserPrincipal, credential_id: str) -> None:
+    user = _authorized_user(principal, "discord_modify")
     state = discord.get_user_state(user)
     credential = state.get_credential_from_id(credential_id)
     if not credential:
@@ -210,7 +246,8 @@ def reenable_credential(user: User, credential_id: str) -> None:
 
     state.unblock_credential(credential)
 
-def auto_setup_discord_settings(user: User, guild_id: str, bot_token: str, attachment_name: str) -> None:
+def auto_setup_discord_settings(principal: UserPrincipal, guild_id: str, bot_token: str, attachment_name: str) -> None:
+    user = _authorized_user(principal, "discord_modify")
     with transaction.atomic():
         settings = DiscordSettings.objects.select_for_update(nowait=True).get(user=user)
 
@@ -234,14 +271,15 @@ def auto_setup_discord_settings(user: User, guild_id: str, bot_token: str, attac
 
             settings.auto_setup_complete = True
             settings.save()
-        except Exception as e:
+        except Exception:
             result.rollbackState.rollback()
-            raise e
+            raise
 
     discord.remove_user_state(user)
 
 
-def change_attachment_name(user: User, new_attachment_name: str):
+def change_attachment_name(principal: UserPrincipal, new_attachment_name: str):
+    user = _authorized_user(principal, "discord_modify")
     settings = DiscordSettings.objects.get(user=user)
     if not settings.auto_setup_complete:
         raise BadRequestError("Do auto setup first!")
@@ -250,7 +288,8 @@ def change_attachment_name(user: User, new_attachment_name: str):
     discord_settings.attachment_name = new_attachment_name
     discord_settings.save()
 
-def reset_discord_settings(user: User) -> str:
+def reset_discord_settings(principal: UserPrincipal) -> str:
+    user = _authorized_user(principal, "discord_modify")
     if File.objects.filter(owner=user, state__in=[ItemState.ACTIVE]).exists():
         raise BadRequestError("Cannot reset discord settings. Remove all files first")
 
@@ -292,7 +331,8 @@ def create_notification(user: User, notification_type: NotificationType, notific
     return notification
 
 
-def set_notifications_read_status(user, notification_ids: list[str], read=True):
+def set_notifications_read_status(principal: UserPrincipal, notification_ids: list[str], read=True):
+    user = _authorized_user(principal, "read")
     validate_value(read, bool)
     validate_ids_as_list(notification_ids, max_length=100)
 

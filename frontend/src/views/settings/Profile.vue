@@ -48,7 +48,7 @@
                <div>
                   <label>
                      <h3>{{ $t("settings.concurrentUploadRequests") }}</h3>
-                     <input v-model="concurrentUploadRequests" class="input" type="number" />
+                     <input v-model="concurrentUploadRequests" class="input" type="number" min="1" :max="config.maxConcurrentUploadRequests" required />
                   </label>
                </div>
 
@@ -57,6 +57,8 @@
 
                <h3>{{ $t("settings.encryptionMethod") }}</h3>
                <BaseSelect v-model="encryptionMethod" :options="encryptionMethods" value-type="number" class="input input--halfblock"/>
+
+               <p><label><input v-model="endToEndEncryption" type="checkbox" /> {{ $t("settings.endToEndEncryption") }}</label></p>
 
                <h3>{{ $t("settings.language") }}</h3>
                <languages v-model:locale="locale" class="input input--block"></languages>
@@ -68,7 +70,7 @@
          </form>
       </div>
 
-      <div class="column">
+      <div class="column profile-security-column">
          <form class="card" @submit.prevent="savePassword">
             <div class="card-title">
                <h2>{{ $t("settings.changePassword") }}</h2>
@@ -99,9 +101,11 @@
             </div>
 
             <div class="card-action">
-               <input :value="$t('buttons.update')" class="button button--flat" type="submit" />
+               <input :value="$t('buttons.update')" :disabled="!canUpdatePassword" class="button button--flat" type="submit" />
             </div>
          </form>
+
+         <TwoFactor v-model:enabled="user.twoFactorEnabled" />
       </div>
    </div>
 </template>
@@ -113,9 +117,10 @@ import router from "@/router/index.js"
 import throttle from "lodash.throttle"
 import { mapActions, mapState } from "pinia"
 import { useMainStore } from "@/stores/mainStore.js"
-import EncryptionMethod from "@/components/settings/EncryptionMethod.vue"
 import { changePassword } from "@/api/auth.js"
 import BaseSelect from "@/components/settings/EncryptionMethod.vue"
+import TwoFactor from "@/components/settings/TwoFactor.vue"
+import axios from "axios"
 import { ClientsideDecryptionMethods, encryptionMethods } from "@/utils/constants.js"
 
 export default {
@@ -123,8 +128,8 @@ export default {
 
    components: {
       BaseSelect,
-      Languages,
-      EncryptionMethod
+      TwoFactor,
+       Languages
    },
 
    data() {
@@ -138,6 +143,7 @@ export default {
          locale: "",
          concurrentUploadRequests: 4,
          encryptionMethod: null,
+         endToEndEncryption: false,
          keepCreationTimestamp: false,
          popupPreview: false,
          itemInfoShortcut: false,
@@ -152,7 +158,11 @@ export default {
       clientsideDecryptionMethods() {
          return ClientsideDecryptionMethods
       },
-      ...mapState(useMainStore, ["user", "settings"]),
+      ...mapState(useMainStore, ["user", "settings", "config"]),
+
+      canUpdatePassword() {
+         return Boolean(this.currentPassword && this.password && this.passwordConf && this.password === this.passwordConf)
+      },
 
       passwordClass() {
          const baseClass = "input input--block"
@@ -176,6 +186,7 @@ export default {
       this.dateFormat = this.settings.dateFormat
       this.concurrentUploadRequests = this.settings.concurrentUploadRequests
       this.encryptionMethod = this.settings.encryptionMethod
+      this.endToEndEncryption = this.settings.endToEndEncryption
       this.keepCreationTimestamp = this.settings.keepCreationTimestamp
       this.popupPreview = this.settings.popupPreview
       this.itemInfoShortcut = this.settings.itemInfoShortcut
@@ -185,7 +196,7 @@ export default {
    methods: {
       ...mapActions(useMainStore, ["setToken", "updateSettings", "setDeviceId"]),
       savePassword: throttle(async function(event) {
-         if (this.password !== this.passwordConf || this.password === "") {
+         if (!this.canUpdatePassword) {
             return
          }
 
@@ -194,9 +205,13 @@ export default {
          try {
             toastId = this.$toast.info(this.$t("toasts.updatingPassword"), {timeout: null})
             await changePassword(data)
+            this.currentPassword = ""
+            this.password = ""
+            this.passwordConf = ""
 
          } catch(e) {
             this.$toast.dismiss(toastId)
+            if (axios.isCancel(e)) return
             throw e
          }
          this.$toast.update(toastId, {
@@ -207,8 +222,12 @@ export default {
       }, 1000),
 
       saveSettings: throttle(async function(event) {
-         if (this.concurrentUploadRequests <= 0) {
-            this.$toast.error(this.$t("settings.concurrentUploadRequestsIsNegative"))
+         if (this.endToEndEncryption && this.encryptionMethod === 0) {
+            this.$toast.error(this.$t("settings.e2eeRequiresEncryption"))
+            return
+         }
+         if (!Number.isInteger(this.concurrentUploadRequests) || this.concurrentUploadRequests < 1 || this.concurrentUploadRequests > this.config.maxConcurrentUploadRequests) {
+            this.$toast.error(this.$t("settings.invalidUploadConcurrency", { max: this.config.maxConcurrentUploadRequests }))
             return
          }
          let data = {
@@ -218,6 +237,7 @@ export default {
             dateFormat: this.dateFormat,
             concurrentUploadRequests: this.concurrentUploadRequests,
             encryptionMethod: this.encryptionMethod,
+            endToEndEncryption: this.endToEndEncryption,
             keepCreationTimestamp: this.keepCreationTimestamp,
             popupPreview: this.popupPreview,
             itemInfoShortcut: this.itemInfoShortcut,
@@ -232,3 +252,8 @@ export default {
    }
 }
 </script>
+<style scoped>
+.profile-security-column {
+   flex-direction: column;
+}
+</style>

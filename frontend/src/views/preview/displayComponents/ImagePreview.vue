@@ -24,12 +24,9 @@
 import throttle from "lodash.throttle"
 import { isMobile } from "@/utils/common.js"
 import { getFileRawData } from "@/api/files.js"
-import Action from "@/components/header/Action.vue"
-import HeaderBar from "@/components/header/HeaderBar.vue"
 import axios from "axios"
 //todo fix zoom
 export default {
-   components: { HeaderBar, Action },
    props: {
       src: String,
       thumbSrc: {

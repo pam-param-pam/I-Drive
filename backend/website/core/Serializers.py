@@ -8,7 +8,14 @@ from website.models import File, Folder, ShareableLink, ShareAccessEvent, ShareA
     PerDeviceToken, UserZIP
 from website.models.file_related_models import PhotoMetadata, RawMetadata, SubtitleTrack, Moment
 from website.models.other_models import Notification
-from website.queries.selectors import get_item_inside_share
+from website.queries.display import FILE_DISPLAY_FIELDS, FOLDER_DISPLAY_FIELDS
+
+
+def _loaded_relation(obj, field: str):
+    """Require query callers to supply related display data eagerly."""
+    if field not in obj._state.fields_cache:
+        raise ValueError(f"Load {field} before serializing {type(obj).__name__}")
+    return obj._state.fields_cache[field]
 
 
 class SimpleSerializer(ABC):
@@ -60,34 +67,40 @@ class AdvancedSerializer(ABC):
         raise NotImplementedError
 
 
-class FileSerializer(AdvancedSerializer):
+def _e2ee_display_fields(frontend_id, enabled, salt, counter, verifier):
+    result = {"end_to_end_encryption": enabled}
+    if enabled:
+        result["e2ee"] = {
+            "frontend_id": frontend_id,
+            "salt": base64.b64encode(salt).decode(),
+            "counter": base64.b64encode(counter).decode(),
+            "verifier": base64.b64encode(verifier).decode(),
+        }
+    return result
 
-    @staticmethod
-    def _object_to_tuple(obj) -> tuple:
-        file_tuple = (
-            File.objects
-            .filter(id=obj.id)
-            .annotate(**File.get_display_annotate())
-            .values_list(*File.DISPLAY_VALUES)
-            .first()
-        )
 
-        if not file_tuple:
-            raise ValueError("File not found during fallback.")
+class FileSerializer:
+    """Format explicit display projections; never load models or hierarchy."""
 
-        return file_tuple
+    @classmethod
+    def serialize_tuple(cls, tuple_data: tuple, hide=False, sign_urls: bool = True) -> dict:
+        return cls._serialize(tuple_data, hide, sign_urls)
 
-    @staticmethod
-    def _dict_to_tuple(dict_data: dict) -> tuple:
-        tuple_data = tuple(dict_data.get(key) for key in File.DISPLAY_VALUES)
-        return tuple_data
+    @classmethod
+    def serialize_dict(cls, row: dict, hide=False, sign_urls: bool = True) -> dict:
+        return cls.serialize_tuple(tuple(row[field] for field in FILE_DISPLAY_FIELDS), hide, sign_urls)
+
+    @classmethod
+    def serialize_many(cls, rows: Iterable[dict], hide=False, sign_urls: bool = True) -> list[dict]:
+        return [cls.serialize_dict(row, hide, sign_urls) for row in rows]
 
     @staticmethod
     def _serialize(tuple_data: tuple, hide=False, sign_urls: bool = True) -> dict:
         (
-            _id, name, in_trash, ready, parent_id, owner_id, is_locked, lock_from_id, lock_from__name, password, is_dir,
+            _id, name, in_trash, state, parent_id, owner_id, is_locked, lock_from_id, lock_from_name, is_dir,
             type_, size, created_at, last_modified_at, encryption_method, in_trash_since, extension,
-            parent__id, crc, has_subtitle, has_photometadata, has_rawmetadata, thumbnail_id, has_videometadata, iv, key
+            parent__id, crc, subs_count, has_photo_metadata, has_raw_metadata, thumbnail_id, has_video_metadata, iv, key,
+            frontend_id, end_to_end_encryption, e2ee_salt, e2ee_counter, e2ee_verifier
         ) = tuple_data
 
         key = base64.b64encode(key).decode() if key else None
@@ -105,14 +118,15 @@ class FileSerializer(AdvancedSerializer):
             "last_modified": last_modified_at.isoformat() if last_modified_at else None,
             "isLocked": is_locked,
             "encryption_method": encryption_method,
-            "isVideoMetadata": has_videometadata,
-            "isRawMetadata": has_rawmetadata,
-            "isPhotoMetadata": has_photometadata,
-            "hasSubtitles": has_subtitle,
+            "isVideoMetadata": has_video_metadata,
+            "isRawMetadata": has_raw_metadata,
+            "isPhotoMetadata": has_photo_metadata,
+            "hasSubtitles": bool(subs_count),
             "iv": iv,
             "key": key,
             "crc": crc
         }
+        d.update(_e2ee_display_fields(frontend_id, end_to_end_encryption, e2ee_salt, e2ee_counter, e2ee_verifier))
 
         if is_locked:
             d["lockFrom"] = lock_from_id
@@ -120,7 +134,7 @@ class FileSerializer(AdvancedSerializer):
         if in_trash:
             d["in_trash_since"] = in_trash_since.isoformat()
 
-        if not hide and not (is_locked and in_trash):
+        if not hide and not in_trash:
             download_path = f"/files/{_id}/stream"
 
             if sign_urls:
@@ -131,6 +145,7 @@ class FileSerializer(AdvancedSerializer):
 
             d["download_url"] = f"{API_BASE_URL}{download_path}{signed}"
 
+        if not hide and not (is_locked and in_trash):
             if thumbnail_id:
                 thumbnail_path = f"/files/{_id}/thumbnail/{thumbnail_id}/stream"
 
@@ -150,9 +165,10 @@ class ShareFileSerializer(FileSerializer):
     @staticmethod
     def _serialize(tuple_data: tuple, hide=False, sign_urls: bool = True) -> dict:
         (
-            _id, name, in_trash, ready, parent_id, owner_id, is_locked, lock_from_id, lock_from__name, password, is_dir,
+            _id, name, in_trash, state, parent_id, owner_id, is_locked, lock_from_id, lock_from_name, is_dir,
             type_, size, created_at, last_modified_at, encryption_method, in_trash_since, extension,
-            parent__id, crc, has_subtitle, has_photometadata, has_rawmetadata, thumbnail_id, has_videometadata, iv, key
+            parent__id, crc, subs_count, has_photo_metadata, has_raw_metadata, thumbnail_id, has_video_metadata, iv, key,
+            frontend_id, end_to_end_encryption, e2ee_salt, e2ee_counter, e2ee_verifier
         ) = tuple_data
 
         key = base64.b64encode(key).decode() if key else None
@@ -169,16 +185,17 @@ class ShareFileSerializer(FileSerializer):
             "created": created_at.isoformat() if created_at else None,
             "last_modified": last_modified_at.isoformat() if last_modified_at else None,
             "encryption_method": encryption_method,
-            "isVideoMetadata": has_videometadata,
-            "isRawMetadata": has_rawmetadata,
-            "isPhotoMetadata": has_photometadata,
-            "hasSubtitles": has_subtitle,
+            "isVideoMetadata": has_video_metadata,
+            "isRawMetadata": has_raw_metadata,
+            "isPhotoMetadata": has_photo_metadata,
+            "hasSubtitles": bool(subs_count),
             "crc": crc,
             "iv": iv,
             "key": key,
         }
+        d.update(_e2ee_display_fields(frontend_id, end_to_end_encryption, e2ee_salt, e2ee_counter, e2ee_verifier))
 
-        if not hide and not (is_locked and in_trash):
+        if not hide and not in_trash:
             signed = ""
 
             download_path = f"/files/{_id}/stream"
@@ -188,6 +205,7 @@ class ShareFileSerializer(FileSerializer):
 
             d["download_url"] = f"{API_BASE_URL}{download_path}{signed}"
 
+        if not hide and not (is_locked and in_trash):
             if thumbnail_id:
                 thumbnail_path = f"/files/{_id}/thumbnail/{thumbnail_id}/stream"
 
@@ -201,50 +219,60 @@ class ShareFileSerializer(FileSerializer):
         return d
 
 
-class FolderSerializer(SimpleSerializer):
+class FolderSerializer:
+
+    SERIALIZER_FIELDS = (*FOLDER_DISPLAY_FIELDS, "is_locked", "lock_from_id")
+
+    @classmethod
+    def serialize_object(cls, folder: Folder, state) -> dict:
+        values = tuple(getattr(folder, field) for field in FOLDER_DISPLAY_FIELDS)
+        return cls.serialize_tuple((*values, state.lock_id is not None, state.lock_id))
+
+    @classmethod
+    def serialize_dict(cls, row: dict) -> dict:
+        return cls.serialize_tuple(tuple(row[field] for field in cls.SERIALIZER_FIELDS))
 
     @staticmethod
-    def serialize_object(folder_obj: Folder) -> dict:
-        folder_dict = {
-            'isDir': True,
-            'id': folder_obj.id,
-            'name': folder_obj.name,
-            'parent_id': folder_obj.parent.id if folder_obj.parent else None,
-            'created': folder_obj.created_at.isoformat(),
-            'last_modified': folder_obj.last_modified_at.isoformat(),
-            'isLocked': folder_obj.is_locked,
+    def serialize_tuple(tuple_data: tuple) -> dict:
+        (
+            _id, _owner_id, parent_id, name, created_at, last_modified_at,
+            trashed_at, is_locked, lock_from_id,
+        ) = tuple_data
+        result = {
+            "isDir": True, "id": _id, "name": name, "parent_id": parent_id,
+            "created": created_at.isoformat(), "last_modified": last_modified_at.isoformat(),
+            "isLocked": is_locked,
         }
+        if is_locked:
+            result["lockFrom"] = lock_from_id
+        if trashed_at is not None:
+            result["in_trash_since"] = trashed_at.isoformat()
+        return result
 
-        if folder_obj.is_locked:
-            folder_dict['lockFrom'] = folder_obj.lockFrom.id if folder_obj.lockFrom else folder_obj.id
-
-        if folder_obj.inTrashSince:
-            folder_dict["in_trash_since"] = folder_obj.inTrashSince.isoformat()
-
-        return folder_dict
+    @classmethod
+    def serialize_many(cls, rows: Iterable[dict]) -> list[dict]:
+        return [cls.serialize_dict(row) for row in rows]
 
 
 class ShareFolderSerializer(SimpleSerializer):
 
     @staticmethod
     def serialize_object(folder_obj: Folder) -> dict:
-        folder_dict = {
+        return {
             'isDir': True,
             'id': folder_obj.id,
-            "parent_id": folder_obj.parent.id,
+            "parent_id": folder_obj.parent_id,
             'name': folder_obj.name,
             'created': folder_obj.created_at.isoformat(),
             'last_modified': folder_obj.last_modified_at.isoformat(),
         }
 
-        return folder_dict
-
 
 class ShareSerializer(SimpleSerializer):
 
     @staticmethod
-    def serialize_object(share: ShareableLink) -> dict:
-        obj = get_item_inside_share(share)
+    def serialize_object(share: ShareableLink, resource: File | Folder) -> dict:
+        obj = resource
 
         is_dir = isinstance(obj, Folder)
 
@@ -253,7 +281,7 @@ class ShareSerializer(SimpleSerializer):
             "name": obj.name,
             "isDir": is_dir,
             "token": share.token,
-            "resource_id": share.object_id,
+            "resource_id": share.root_id,
             "id": share.id,
         }
 
@@ -266,7 +294,7 @@ class ShareAccessSerializer(SimpleSerializer):
     def serialize_object(access: ShareAccess) -> dict:
         return {
             "id": access.id,
-            "user": access.accessed_by.username if access.accessed_by else None,
+            "user": _loaded_relation(access, "accessed_by").username if access.accessed_by_id else None,
             "ip": access.ip,
             "user_agent": access.user_agent,
             "access_time": access.access_time.isoformat() if access.access_time else None,
@@ -299,8 +327,8 @@ class WebhookSerializer(SimpleSerializer):
             "discord_id": webhook.discord_id,
             "url": webhook.url,
             "channel": {
-                "id": webhook.channel.discord_id,
-                "name": webhook.channel.name
+                "id": _loaded_relation(webhook, "channel").discord_id,
+                "name": _loaded_relation(webhook, "channel").name
             }
         }
 
@@ -321,12 +349,12 @@ class MomentSerializer(SimpleSerializer):
 
     @staticmethod
     def serialize_object(moment: Moment) -> dict:
-        path = f"/files/{moment.file.id}/moments/{moment.id}/stream"
+        path = f"/files/{moment.file_id}/moments/{moment.id}/stream"
         signed = sign_resource(path)
         url = f"{API_BASE_URL}{path}{signed}"
 
         return {
-            "file_id": moment.file.id,
+            "file_id": moment.file_id,
             "id": moment.id,
             "timestamp": moment.timestamp,
             "created_at": moment.created_at,
@@ -369,11 +397,11 @@ class SubtitleSerializer(SimpleSerializer):
 
     @staticmethod
     def serialize_object(subtitle: Subtitle) -> dict:
-        path = f"/files/{subtitle.file.id}/subtitles/{subtitle.id}/stream"
+        path = f"/files/{subtitle.file_id}/subtitles/{subtitle.id}/stream"
         signed = sign_resource(path)
         url = f"{API_BASE_URL}{path}{signed}"
         return {
-            "file_id": subtitle.file.id,
+            "file_id": subtitle.file_id,
             "id": subtitle.id,
             "language": subtitle.language,
             "url": url,
@@ -468,7 +496,9 @@ class DeviceTokenSerializer(SimpleSerializer):
             'user_agent': token.user_agent,
             'country': token.country,
             'city': token.city,
-            'device_type': token.device_type
+            'device_type': token.device_type,
+            'is_temporary': token.is_temporary,
+            'login_method': token.get_login_method_display(),
         }
 
 
@@ -492,5 +522,6 @@ class ZipSerializer(SimpleSerializer):
 
     @staticmethod
     def serialize_object(user_zip: UserZIP) -> dict:
-        url = f"{API_BASE_URL}/zip/{user_zip.token}/stream"
+        path = f"/zip/{user_zip.id}/stream"
+        url = f"{API_BASE_URL}{path}{sign_resource(path)}"
         return {"download_url": url, "name": user_zip.name, "id": user_zip.id}

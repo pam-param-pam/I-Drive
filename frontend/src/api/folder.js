@@ -53,6 +53,7 @@ export async function getUsage(folderId, lockFrom) {
 
    let url = `/folders/${folderId}/usage`
    let response = await backendInstance.get(url, {
+      __manage469: false,
       headers: {
          "x-resource-password": password
       }

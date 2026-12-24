@@ -1,11 +1,12 @@
 import json
 import logging
+import math
 import time
 from typing import Optional, Dict, Any
 
 from django_redis import get_redis_connection
 
-from website.core.errors import BadRequestError, DiscordBlockError, CannotProcessDiscordRequestError
+from website.core.errors import BadRequestError, DiscordBlockError, NoAvailableDiscordCredentialError
 from website.core.helpers import normalize_blocked_until
 from website.discord.CredentialState import CredentialState, CredentialType
 from website.discord.utils import decode_redis_hash
@@ -40,7 +41,7 @@ class UserState:
     REDIS_PREFIX = "discord_user_state"
     INITIALIZED_FIELD = "initialized"
 
-    def __init__(self, user, max_concurrent_per_token: int = 3):
+    def __init__(self, user, max_concurrent_per_token: int = 10):
         self.user = user
         self.max_concurrent_per_token = max_concurrent_per_token
         self._redis = get_redis_connection()
@@ -205,6 +206,68 @@ class UserState:
             """)
 
     @property
+    def _available_credential_count_script(self):
+        return self._redis.register_script("""
+            local now = tonumber(ARGV[1])
+            local max_concurrent = tonumber(ARGV[2])
+            local requested_type = ARGV[3]
+
+            local global_blocked_until_raw = redis.call('HGET', KEYS[1], 'blocked_until')
+            if global_blocked_until_raw and global_blocked_until_raw ~= '' then
+                local global_blocked_until
+                if global_blocked_until_raw == 'inf' then
+                    global_blocked_until = math.huge
+                else
+                    global_blocked_until = tonumber(global_blocked_until_raw)
+                end
+
+                if global_blocked_until and now < global_blocked_until then
+                    return 0
+                end
+                redis.call('HDEL', KEYS[1], 'blocked_until')
+            end
+
+            local available = 0
+            local credentials = redis.call('SMEMBERS', KEYS[2])
+            for _, credential_key in ipairs(credentials) do
+                if redis.call('HGET', credential_key, 'credential_type') == requested_type then
+                    local blocked = false
+                    local blocked_until_raw = redis.call('HGET', credential_key, 'blocked_until')
+                    if blocked_until_raw and blocked_until_raw ~= '' then
+                        local blocked_until
+                        if blocked_until_raw == 'inf' then
+                            blocked_until = math.huge
+                        else
+                            blocked_until = tonumber(blocked_until_raw)
+                        end
+                        blocked = blocked_until and now < blocked_until
+                    end
+
+                    if not blocked then
+                        local reset_ts_raw = redis.call('HGET', credential_key, 'reset_timestamp')
+                        if reset_ts_raw and reset_ts_raw ~= '' then
+                            local reset_ts = tonumber(reset_ts_raw)
+                            if reset_ts and now >= reset_ts then
+                                local rate_limit = tonumber(redis.call('HGET', credential_key, 'rate_limit') or '5')
+                                redis.call('HSET', credential_key, 'requests_remaining', rate_limit)
+                                redis.call('HSET', credential_key, 'reset_timestamp', '')
+                            end
+                        end
+
+                        local requests_remaining = tonumber(redis.call('HGET', credential_key, 'requests_remaining') or '0')
+                        local in_flight = tonumber(redis.call('HGET', credential_key, 'in_flight') or '0')
+                        local effective_max_concurrent = math.min(max_concurrent, requests_remaining + in_flight)
+                        if requests_remaining > 0 and in_flight < effective_max_concurrent then
+                            available = available + 1
+                        end
+                    end
+                end
+            end
+
+            return available
+            """)
+
+    @property
     def _block_credential_script(self):
         return self._redis.register_script("""
             local retry_after = ARGV[1]
@@ -257,6 +320,17 @@ class UserState:
                     redis.call('HSET', KEYS[1], 'rate_limit', reported_limit)
                 end
             end
+
+             -- The allocator reserved one local request slot before sending.
+             -- Some Discord responses (notably missing-message 404s) provide no
+             -- usable rate-limit window. Return that slot on completion so the
+             -- credential cannot become permanently exhausted without a reset.
+             if remaining == '' and reset == '' then
+                 local current_limit = tonumber(redis.call('HGET', KEYS[1], 'rate_limit') or '5')
+                 local current_remaining = tonumber(redis.call('HGET', KEYS[1], 'requests_remaining') or '0')
+                 redis.call('HSET', KEYS[1], 'requests_remaining', math.min(current_limit, current_remaining + 1))
+                 return 1
+             end
 
             if remaining ~= '' then
                 local current_remaining = tonumber(redis.call('HGET', KEYS[1], 'requests_remaining') or remaining)
@@ -327,6 +401,8 @@ class UserState:
             "guild_id": meta.get("guild_id"),
             "channels": channels,
             "max_concurrent_per_token": int(meta.get("max_concurrent_per_token", self.max_concurrent_per_token)),
+            "available_bot_count": self.get_available_credential_count("bot"),
+            "available_webhook_count": self.get_available_credential_count("webhook"),
             "_blocked_until": normalize_blocked_until(blocked_until),
             "bots": bots,
             "webhooks": webhooks,
@@ -423,17 +499,43 @@ class UserState:
         if code == "GLOBAL_BLOCK":
             raise DiscordBlockError("Discord temporarily blocked us :(", retry_after=result["retry_after"])
         if code == "NOT_FOUND":
-            raise CannotProcessDiscordRequestError("Requested credential not found")
+            raise BadRequestError("Requested credential not found")
         if code == "TYPE_MISMATCH":
-            raise CannotProcessDiscordRequestError("Credential type mismatch")
+            raise BadRequestError("Credential type mismatch")
         if code == "CREDENTIAL_BLOCKED":
-            raise CannotProcessDiscordRequestError("Credential is temporarily blocked")
+            raise BadRequestError("Credential is temporarily blocked")
         if code == "UNAVAILABLE":
-            raise CannotProcessDiscordRequestError("Credential currently unavailable")
+            raise NoAvailableDiscordCredentialError(
+                "Credential currently unavailable",
+                retry_after=self._credential_retry_after(credential_type, secret),
+            )
         if code == "NO_CREDENTIALS":
-            raise CannotProcessDiscordRequestError("No credentials available right now")
+            raise NoAvailableDiscordCredentialError(
+                "No credentials available right now",
+                retry_after=self._credential_retry_after(credential_type, secret),
+            )
 
-        raise CannotProcessDiscordRequestError(f"Unexpected acquire error: {code}")
+        raise RuntimeError(f"Unexpected acquire error: {code}")
+
+    def _credential_retry_after(self, credential_type: Optional[CredentialType], secret: Optional[str] = None):
+        """Return the nearest time a matching credential may become available."""
+        now = time.time()
+        waits = []
+        for credential in self.get_all_credentials().values():
+            if credential_type and credential.credential_type != credential_type:
+                continue
+            if secret and credential.secret != secret:
+                continue
+            if credential.blocked_until is not None:
+                if not math.isinf(credential.blocked_until) and credential.blocked_until > now:
+                    waits.append(credential.blocked_until - now)
+                continue
+            if (credential.requests_remaining <= 0 and credential.reset_timestamp is not None
+                    and credential.reset_timestamp > now):
+                waits.append(credential.reset_timestamp - now)
+            elif credential.in_flight > 0:
+                waits.append(0.1)
+        return min(waits) if waits else None
 
     def acquire_token(self, bot: Optional["Bot"] = None) -> CredentialState:
         secret = bot.token if bot else None
@@ -442,6 +544,15 @@ class UserState:
     def acquire_webhook(self, webhook: Optional["Webhook"] = None) -> CredentialState:
         secret = webhook.url if webhook else None
         return self._acquire("webhook", secret)
+
+    def get_available_credential_count(self, credential_type: CredentialType) -> int:
+        if credential_type not in ("bot", "webhook"):
+            raise ValueError("credential_type must be 'bot' or 'webhook'")
+        self._ensure_initialized()
+        return int(self._available_credential_count_script(
+            keys=[self._meta_key(), self._credentials_set_key()],
+            args=[time.time(), self.max_concurrent_per_token, credential_type],
+        ))
 
     # ------------------------------------------------------------------
     # Release

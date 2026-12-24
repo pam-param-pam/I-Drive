@@ -358,7 +358,7 @@ export default {
          this.$toast.success(this.$t("toasts.webhookAdded"))
       }),
 
-      addBot: throttle(async function() {
+      addBot: onceAtATime(async function() {
          if (this.botToken === "") {
             this.showBotInput = true
             return
@@ -368,7 +368,7 @@ export default {
          this.bots.push(res)
          this.showBotInput = false
          this.$toast.success(this.$t("toasts.botAdded"))
-      }, 1000),
+      }),
 
       deleteWebhook: throttle(async function(discord_id) {
          await deleteDiscordWebhook(discord_id)

@@ -7,16 +7,15 @@ from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import OperationalError, IntegrityError, ProgrammingError
 from django.http import JsonResponse
 from httpx import ConnectError
-from mptt.exceptions import InvalidMove
 from requests.exceptions import SSLError
 from rest_framework.exceptions import PermissionDenied, APIException
 from rest_framework.exceptions import Throttled
 from rest_framework.views import exception_handler
 
 from website.core.errors import IDriveException, BadRequestError, NoBotsError, LockedFolderWrongIpError, ResourcePermissionError, RootPermissionError, URLInvalidOrExpired, \
-    ResourceNotFoundError, UsernameTakenError, RangeNotSatisfiable, MissingOrIncorrectResourcePasswordError, CannotProcessDiscordRequestError, MalformedDatabaseRecord, DiscordBlockError, \
-    DiscordError, DiscordTextError
-from website.core.helpers import format_wait_time, get_attr
+    ResourceNotFoundError, UsernameTakenError, RangeNotSatisfiable, PermissionPasswordError, CannotProcessDiscordRequestError, MalformedDatabaseState, DiscordBlockError, \
+    DiscordError, DiscordTextError, NoAvailableDiscordCredentialError, ConcurrentModificationError, TwoFactorRequiredError, InvalidTwoFactorCodeError, InvalidCredentialsError
+from website.core.helpers import format_wait_time
 from website.core.http.utils import build_http_error_response
 from website.models import ShareableLink
 
@@ -44,6 +43,12 @@ def custom_exception_handler(exception, context):
     elif isinstance(exception, ValidationError):
         return JsonResponse(build_http_error_response(code=400, error="errors.badRequest", details=str(exception)), status=400)
 
+    elif isinstance(exception, InvalidCredentialsError):
+        return JsonResponse(build_http_error_response(code=400, error="errors.invalidCredentials", details=str(exception)), status=400)
+
+    elif isinstance(exception, InvalidTwoFactorCodeError):
+        return JsonResponse(build_http_error_response(code=400, error="errors.invalidTwoFactorCode", details=str(exception)), status=400)
+
     elif isinstance(exception, BadRequestError):
         return JsonResponse(build_http_error_response(code=400, error="errors.badRequest", details=str(exception)), status=400)
 
@@ -52,9 +57,6 @@ def custom_exception_handler(exception, context):
 
     elif isinstance(exception, NotImplementedError):
         return JsonResponse(build_http_error_response(code=400, error="errors.notImplemented", details=str(exception)), status=400)
-
-    elif isinstance(exception, InvalidMove):
-        return JsonResponse(build_http_error_response(code=400, error="errors.badRequest", details="Invalid parent, recursion detected."), status=400)
 
     elif isinstance(exception, OverflowError):
         return JsonResponse(build_http_error_response(code=400, error="errors.badRequest", details="Params are too big"), status=400)
@@ -77,12 +79,15 @@ def custom_exception_handler(exception, context):
         return JsonResponse(build_http_error_response(code=404, error="errors.resourceNotFound", details=""), status=404)
 
     elif isinstance(exception, ShareableLink.DoesNotExist):
-        return JsonResponse(build_http_error_response(code=404, error="errors.resourceNotFound", details="Share not found or expired"), status=404)
+        return JsonResponse(build_http_error_response(code=404, error="errors.resourceNotFound", details="Share not found"), status=404)
 
     elif isinstance(exception, ResourceNotFoundError):
         return JsonResponse(build_http_error_response(code=404, error="errors.resourceNotFound", details=str(exception)), status=404)
 
     # 409 CONFLICT
+    elif isinstance(exception, ConcurrentModificationError):
+        return JsonResponse(build_http_error_response(code=409, error="errors.concurrentModification", details=str(exception)), status=409)
+
     elif isinstance(exception, UsernameTakenError):
         return JsonResponse(build_http_error_response(code=409, error="errors.usernameTakenError", details=""), status=409)
 
@@ -94,20 +99,27 @@ def custom_exception_handler(exception, context):
     elif isinstance(exception, Throttled):
         return JsonResponse(build_http_error_response(code=429, error="errors.rateLimit", details=str(exception)), status=429)
 
+    # 470 TWO-FACTOR AUTHENTICATION REQUIRED
+    elif isinstance(exception, TwoFactorRequiredError):
+        return JsonResponse(build_http_error_response(code=470, error="errors.twoFactorRequired", details="Two-factor authentication is required"), status=470)
+
     # 469 INVALID RESOURCE PASSWORD
-    elif isinstance(exception, MissingOrIncorrectResourcePasswordError):
+    elif isinstance(exception, PermissionPasswordError):
         json_error: Any = build_http_error_response(code=469, error="errors.missingOrIncorrectResourcePassword", details=str(exception))
-        list_of_dicts = []
-        for folder in exception.requiredPasswords:
-            list_of_dicts.append({"id": get_attr(folder, "id"), "name": get_attr(folder, "name")})
-        json_error["requiredFolderPasswords"] = list_of_dicts
+        json_error["requiredFolderPasswords"] = [
+            {"id": challenge.id, "name": challenge.name} for challenge in exception.challenges
+        ]
         return JsonResponse(json_error, status=469)
+
+    # 430 NO DISCORD CREDENTIAL AVAILABLE
+    elif isinstance(exception, NoAvailableDiscordCredentialError):
+        return JsonResponse(build_http_error_response(code=430, error="errors.serviceUnavailable", details=str(exception)), status=430)
 
     # 500 INTERNAL SERVER ERROR
     elif isinstance(exception, IntegrityError):
         return JsonResponse(build_http_error_response(code=500, error="errors.integrityError", details=str(exception)), status=500)
 
-    elif isinstance(exception, (ConnectError, SSLError, MalformedDatabaseRecord)):
+    elif isinstance(exception, (ConnectError, SSLError, MalformedDatabaseState)):
         return JsonResponse(build_http_error_response(code=500, error="errors.internal", details=str(exception)), status=500)
 
     elif isinstance(exception, ProgrammingError):

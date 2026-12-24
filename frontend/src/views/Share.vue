@@ -5,7 +5,7 @@
       {{ $t("share.info", { expiry: humanTime(expiry) }) }}
    </h4>
 
-   <breadcrumbs v-if="shareState === 'success'" :base="'/share/' + token" :folderList="folderList"/>
+   <breadcrumbs v-if="shareState === 'success'" :base="'/share/' + token" :folderList="folderList" :showRoot="true"/>
    <errors v-if="itemsError" :error="itemsError" />
 
    <FileListing
@@ -29,12 +29,13 @@ import { mapActions, mapState } from "pinia"
 import Breadcrumbs from "@/components/listing/Breadcrumbs.vue"
 import Errors from "@/components/Errors.vue"
 import FileListing from "@/components/FileListing.vue"
-import { humanTime, resolveItemAction } from "../utils/common.js"
+import { humanTime, isE2eeZip, resolveItemAction } from "../utils/common.js"
 import { useWebSocketStore } from "@/stores/websocketStore.js"
 import { baseWS } from "@/utils/constants.js"
 import { getDownloader } from "@/transfers/downloads/Downloader.js"
 import { smartDownload } from "@/utils/downloadUtils.js"
 import buttons from "@/utils/buttons.js"
+import { registerFileConfigResolver } from "@/utils/serviceWorkerUtils.js"
 
 export default {
    name: "files",
@@ -62,7 +63,8 @@ export default {
          shareObj: {},
          shareState: "fetching",
          loading: false,
-         error: null
+         error: null,
+         unregisterFileConfigResolver: null
       }
    },
 
@@ -74,7 +76,7 @@ export default {
             download: this.selectedCount > 0,
             info: this.selectedCount > 0,
             openInNewWindow: this.selectedCount === 1,
-            copyShare: this.selectedCount === 1 && !this.selected[0].isDir
+            copyShare: this.selectedCount === 1 && !this.selected[0].isDir && !this.selected[0].end_to_end_encryption
          }
       }
    },
@@ -82,11 +84,13 @@ export default {
    created() {
       document.title = "share"
 
+      this.unregisterFileConfigResolver = registerFileConfigResolver(fileId => this.resolveShareFileConfig(fileId))
       this.setDisabledCreation(true)
       this.fetchShare()
       this.startWebsocket()
    },
    unmounted(){
+      this.unregisterFileConfigResolver?.()
       this.disconnect("share")
    },
    watch: {
@@ -97,8 +101,19 @@ export default {
 
    methods: {
       humanTime,
-      ...mapActions(useMainStore, ["setItemsLoading", "setItemsError", "setDisabledCreation", "setItems", "setLastFolder"]),
+      ...mapActions(useMainStore, ["setItemsLoading", "setItemsError", "setDisabledCreation", "setItems", "setLastFolder", "updateItem"]),
       ...mapActions(useWebSocketStore, ["connect", "send", "disconnect", "send"]),
+      async resolveShareFileConfig(fileId) {
+         const response = await getShare(this.token, this.folderId)
+         const file = response.share.find(item => String(item.id) === String(fileId))
+
+         if (!file) {
+            throw new Error(`File ${fileId} is not available in this share`)
+         }
+
+         this.updateItem(file)
+         return file
+      },
       startWebsocket() {
          this.connect("share", baseWS + "/share", this.token)
       },
@@ -115,7 +130,12 @@ export default {
                this.setLastFolder(item)
                return { name: "Share", params: { ...this.$route.params, folderId: item.id }}
             case "zip":
-               return {name: "SharePreview", params: { ...this.$route.params, fileId: item.id }}
+               if (isE2eeZip(item)) return { name: "SharePreview", params: { ...this.$route.params, fileId: item.id } }
+               return { name: "ShareZip", params: {
+                  token: this.token,
+                  folderId: this.folderId || "root",
+                  zipFileId: item.id
+               } }
             case "preview":
                return {name: "SharePreview", params: { ...this.$route.params, fileId: item.id }}
          }
@@ -133,7 +153,9 @@ export default {
       },
 
       copyFileShareUrl() {
-         let url = this.selected[0].download_url + "&inline=True"
+         const file = this.selected[0]
+         if (!file || file.end_to_end_encryption) return
+         const url = file.download_url + "&inline=True"
          navigator.clipboard.writeText(url)
          this.$toast.success(this.$t("toasts.linkCopied"))
       },

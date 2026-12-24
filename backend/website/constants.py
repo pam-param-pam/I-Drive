@@ -9,9 +9,10 @@ DISCORD_BASE_URL = "https://discord.com/api/v10"
 
 # Max attachments in 1 message in discord
 MAX_ATTACHMENTS_PER_MESSAGE = 10
+MAX_CONCURRENT_UPLOAD_REQUESTS = 16
 
 # Max size of 1 discord message
-MAX_DISCORD_MESSAGE_SIZE = 10 * 1023 * 1024
+MAX_DISCORD_MESSAGE_SIZE = 20 * 1023 * 1024
 
 # Max age of media cache in seconds: 1 month
 MAX_MEDIA_CACHE_AGE = 2628000
@@ -24,12 +25,6 @@ SIGNED_URL_EXPIRY_SECONDS = 7200
 
 # Controls after how long files from trash are deleted, in DAYS
 MAX_TIME_FILES_IN_TRASH = 7
-
-# How many retries allowed for files before they are marked as fatally failed
-MAX_FILE_DELETION_ATTEMPTS = 5
-
-# How many retries allowed for raw extraction before they are marked as fatally failed
-MAX_RAW_EXTRACTION_ATTEMPTS = 3
 
 # How long the QR code session is valid for in seconds: 5 mins
 QR_CODE_SESSION_EXPIRY = 300
@@ -46,6 +41,8 @@ ZIP_EXPIRY_SECONDS = 21600
 # How long files which are marked as remote missing will wait for admin fix, before being automatically deleted
 REMOTE_MISSING_FILES_WAIT_DAYS = 7
 
+# How long a short-lived token from QR login is valid for, 2 hours
+QR_CODE_SHORT_TOKEN_EXPIRY = 7200
 
 cache = caches["default"]
 
@@ -71,7 +68,7 @@ FILE_TYPES = {
         ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods", ".ppt", ".pptx", ".odp", ".pdf",
     ),
     "Ebook": (
-        ".epub", ".mobi", ".azw", ".fb2",
+        ".epub", ".mobi", ".azw", ".azw3", ".fb2",
     ),
     "System": (
         ".dll", ".sys", ".ini", ".log", ".cfg", ".sqlite", ".sqlite3",
