@@ -578,6 +578,7 @@
       "confirm": "Potwierdź i włącz",
       "disablePrompt": "Wpisz kod uwierzytelniający lub kod odzyskiwania, aby wyłączyć uwierzytelnianie dwuskładnikowe",
       "enabledToast": "Uwierzytelnianie dwuskładnikowe włączone",
+      "confirmingToast": "Włączanie uwierzytelniania dwuskładnikowego...",
       "disabledToast": "Uwierzytelnianie dwuskładnikowe wyłączone",
       "invalidCode": "Nieprawidłowy kod uwierzytelniający",
       "requestFailed": "Żądanie uwierzytelniania dwuskładnikowego nie powiodło się",

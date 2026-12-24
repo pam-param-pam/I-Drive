@@ -521,6 +521,7 @@
       "confirm": "Confirm and enabwe",
       "disablePrompt": "Enta an auth or wecovewy code to disabwe two-factow auth",
       "enabledToast": "Two-factow auth enabwed",
+      "confirmingToast": "Enabwing two-factow auth...",
       "disabledToast": "Two-factow auth disabwed",
       "invalidCode": "Invawid auth code",
       "requestFailed": "The two-factow wequest faiwed",

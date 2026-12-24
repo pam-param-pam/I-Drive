@@ -43,7 +43,7 @@ function validate(r) {
     r.error(`auth: payload=${payload}`);
 
     const digest = crypto
-        .createHmac('md5', SECRET)
+        .createHmac('sha256', SECRET)
         .update(Buffer.from(payload, 'utf8'))
         .digest();
 

@@ -578,6 +578,7 @@
       "confirm": "Confirm and enable",
       "disablePrompt": "Enter an authentication or recovery code to disable two-factor authentication",
       "enabledToast": "Two-factor authentication enabled",
+      "confirmingToast": "Enabling two-factor authentication...",
       "disabledToast": "Two-factor authentication disabled",
       "invalidCode": "Invalid authentication code",
       "requestFailed": "The two-factor request failed",

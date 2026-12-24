@@ -189,7 +189,7 @@ export default {
          const key = response.data?.error
          if (typeof key === "string" && key.startsWith("errors.") && this.$te(key)) return this.$t(key)
          if (response.status === 403) return this.$t("login.notAllowed")
-         if (response.status >= 500) return this.$t("login.unexpectedError")
+         if (response.status >= 500) return this.$t("errors.internal")
          return this.$t("login.unknownError")
       },
 
