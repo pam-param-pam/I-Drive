@@ -132,6 +132,9 @@
                </div>
                <p v-if="e2eeZip" class="description">{{ $t("errors.e2eeZipCannotOpen") }}</p>
                <div>
+                  <button v-if="canOpenZipArchive" class="button button--flat" type="button" @click="openZipArchive">
+                     <i class="material-icons">folder_open</i>{{ $t("buttons.openZipArchiveViewer") }}
+                  </button>
                   <a v-if="!e2eeZip && file?.type === 'Other' && sizeAllowedForEditor" class="button button--flat" target="_blank" @click="openEditor">
                      <div>
                         <i class="material-icons">edit</i>{{ $t("buttons.openEditor") }}
@@ -142,7 +145,7 @@
                         <i class="material-icons">file_download</i>{{ $t("buttons.download") }}
                      </div>
                   </a>
-                  <a v-if="!file?.end_to_end_encryption" :href="fileSrcUrl" class="button button--flat" target="_blank">
+                  <a v-if="!file?.end_to_end_encryption && !canOpenZipArchive" :href="fileSrcUrl" class="button button--flat" target="_blank">
                      <div>
                         <i class="material-icons">open_in_new</i>{{ $t("buttons.openFile") }}
                      </div>
@@ -285,6 +288,11 @@ export default {
       e2eeZip() {
          return isE2eeZip(this.file)
       },
+      canOpenZipArchive() {
+         return this.file?.extension?.toLowerCase() === ".zip"
+            && !this.file.end_to_end_encryption
+            && (this.$route.name === "Preview" || this.$route.name === "SharePreview")
+      },
       previewerType() {
          if (!this.file) return null
          if (this.e2eeZip) return "unknown"
@@ -359,6 +367,18 @@ export default {
    },
 
    methods: {
+      openZipArchive() {
+         if (!this.canOpenZipArchive) return
+         const shared = this.$route.name === "SharePreview"
+         this.$router.push({
+            name: shared ? "ShareZip" : "Zip",
+            params: {
+               ...(shared ? { token: this.$route.params.token } : {}),
+               folderId: shared ? (this.$route.params.folderId || "root") : this.file.parent_id,
+               zipFileId: this.file.id
+            }
+         })
+      },
       ...mapActions(useMainStore, ["updateItem", "setLastFile", "addSelected", "showHover", "resetSelected"]),
 
       getFileSrcURL(file) {
